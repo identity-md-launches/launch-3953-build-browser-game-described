@@ -1,6 +1,7 @@
 // What is drawn over the view on the kit's HUD canvas: a compass strip, a
-// marker for each place the player has to go, the ring that fills while a
-// brazier is being lit, and the dark and red edges of the screen.
+// marker for each place the player has to go, the bracket where the grapple
+// line would bite, the ring that fills while a generator is cranked, a warning
+// near the street, and the dark and red edges of the screen.
 //
 // The compass and the markers are laid out three ways: for a wide view, for an
 // upright phone and for a phone on its side. On a phone they keep to the room
@@ -9,7 +10,7 @@ import * as THREE from 'three';
 import type { HudLayout } from '../platform/kit/types';
 import { hudRoom } from './hudroom';
 
-export interface Marker { x: number; y: number; z: number; color: string; urgent?: boolean }
+export interface Marker { x: number; y: number; z: number; color: string; urgent?: boolean; /** Only on the compass, not in the view. */ quiet?: boolean }
 
 export interface OverlayState {
   camera: THREE.PerspectiveCamera;
@@ -19,7 +20,13 @@ export interface OverlayState {
   health: number;
   /** 1 right after a hit, falling to 0. */
   hurt: number;
-  /** Where the lighting ring goes and how full it is, or null. */
+  /** Where the grapple would bite, or null. pop: it is a balloon. */
+  hook: { x: number; y: number; z: number; pop: boolean } | null;
+  /** 0 to 1: how near the street is under a falling player. */
+  street: number;
+  /** What to do about it. */
+  streetWords: string;
+  /** Where the cranking ring goes and how full it is, or null. */
   channel: { x: number; y: number; z: number; progress: number } | null;
   reducedMotion: boolean;
   time: number;
@@ -42,7 +49,7 @@ export function drawOverlay(canvas: HTMLCanvasElement, layout: HudLayout, state:
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
 
-  // Dark corners always; red edges when the casing is failing or was just hit.
+  // Dark corners always; red edges when the player is badly hurt or was just hit.
   const corner = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.hypot(w, h) * 0.56);
   corner.addColorStop(0, 'rgba(0, 0, 0, 0)');
   corner.addColorStop(1, 'rgba(0, 0, 0, 0.5)');
@@ -132,7 +139,7 @@ export function drawOverlay(canvas: HTMLCanvasElement, layout: HudLayout, state:
   if (phone) {
     // On a narrow view the arrows at the edges also step clear of the markers in view: note where those are first.
     for (const marker of state.markers) {
-      if (Math.hypot(marker.x - state.playerX, marker.z - state.playerZ) < 6) continue;
+      if (marker.quiet || Math.hypot(marker.x - state.playerX, marker.z - state.playerZ) < 6) continue;
       view.set(marker.x, marker.y, marker.z).applyMatrix4(camera.matrixWorldInverse);
       if (view.z >= -0.1) continue;
       const qx = w / 2 + (view.x / (-view.z * tanHalf * camera.aspect)) * (w / 2);
@@ -167,7 +174,7 @@ export function drawOverlay(canvas: HTMLCanvasElement, layout: HudLayout, state:
         ? sx > fieldLeft + margin && sx < fieldRight - margin && sy > fieldTop + 12 && sy < fieldBottom - 26
         : sx > margin && sx < w - margin && sy > margin + 30 && sy < h - margin;
     }
-    if (distance < 6) continue;
+    if (distance < 6 || marker.quiet) continue;
     const pulse = marker.urgent && !state.reducedMotion ? 1 + 0.15 * Math.sin(state.time * 6) : 1;
     if (inside) {
       const size = 6 * pulse;
@@ -198,7 +205,7 @@ export function drawOverlay(canvas: HTMLCanvasElement, layout: HudLayout, state:
       // On a tablet, where the kit shows its action buttons on a wide view: not under them.
       if (!phone && room.touch && ex > room.buttons.l - 30 && ey > room.buttons.t - 24 && ey < room.buttons.b + 24) ex = room.buttons.l - 30;
       const words = `${Math.round(distance)} m`;
-      const wordsX = ex - Math.cos(angle) * 26;
+      const wordsX = ex - Math.cos(angle) * 34;
       const wordsDown = -Math.sin(angle) * 20;
       let worded = true;
       if (phone) {
@@ -234,7 +241,57 @@ export function drawOverlay(canvas: HTMLCanvasElement, layout: HudLayout, state:
     }
   }
 
-  // The ring that fills while lighting.
+  // Where the hook would bite: four corners round the spot, or a broken circle round a balloon.
+  if (state.hook) {
+    view.set(state.hook.x, state.hook.y, state.hook.z).applyMatrix4(camera.matrixWorldInverse);
+    const depth = -view.z;
+    if (depth > 0.1) {
+      const sx = w / 2 + (view.x / (depth * tanHalf * camera.aspect)) * (w / 2);
+      const sy = h / 2 - (view.y / (depth * tanHalf)) * (h / 2);
+      if (sx > fieldLeft + 20 && sx < fieldRight - 20 && sy > fieldTop + 14 && sy < fieldBottom - 14) {
+        const pop = state.hook.pop;
+        const arm = pop ? 15 : 11;
+        ctx.lineCap = 'round';
+        for (const under of [true, false]) {
+          ctx.lineWidth = under ? 5 : 2.4;
+          ctx.strokeStyle = under ? 'rgba(6, 12, 20, 0.6)' : pop ? 'rgba(255, 138, 120, 1)' : 'rgba(122, 240, 220, 1)';
+          ctx.beginPath();
+          if (pop) {
+            for (let i = 0; i < 4; i += 1) {
+              const a = (i * Math.PI) / 2 + 0.35;
+              ctx.moveTo(sx + Math.cos(a) * arm, sy + Math.sin(a) * arm);
+              ctx.arc(sx, sy, arm, a, a + 0.87);
+            }
+          } else {
+            for (const px of [-1, 1]) for (const py of [-1, 1]) {
+              ctx.moveTo(sx + px * arm, sy + py * (arm - 6));
+              ctx.lineTo(sx + px * arm, sy + py * arm);
+              ctx.lineTo(sx + px * (arm - 6), sy + py * arm);
+            }
+          }
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  // Too low: say so, and say what to do.
+  if (state.street > 0.02) {
+    const blink = state.reducedMotion ? 1 : 0.75 + 0.25 * Math.sin(state.time * 14);
+    const x = phone ? (fieldLeft + fieldRight) / 2 : w / 2;
+    const y = Math.min(fieldBottom - 24, phone ? (fieldTop + fieldBottom) / 2 + 54 : h * 0.64);
+    ctx.font = '700 17px system-ui, -apple-system, Segoe UI, sans-serif';
+    const half = ctx.measureText(state.streetWords).width / 2 + 14;
+    ctx.globalAlpha = Math.min(1, state.street * 2) * blink;
+    ctx.fillStyle = 'rgba(120, 22, 16, 0.92)';
+    ctx.fillRect(x - half, y - 16, half * 2, 32);
+    ctx.fillStyle = '#fff3e2';
+    ctx.fillText(state.streetWords, x, y + 1);
+    ctx.globalAlpha = 1;
+    ctx.font = FONT;
+  }
+
+  // The ring that fills while cranking.
   if (state.channel) {
     view.set(state.channel.x, state.channel.y, state.channel.z).applyMatrix4(camera.matrixWorldInverse);
     const depth = -view.z;
@@ -247,7 +304,7 @@ export function drawOverlay(canvas: HTMLCanvasElement, layout: HudLayout, state:
       ctx.beginPath();
       ctx.arc(sx, sy, 20, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(255, 190, 110, 0.95)';
+      ctx.strokeStyle = 'rgba(255, 198, 104, 0.98)';
       ctx.beginPath();
       ctx.arc(sx, sy, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, state.channel.progress));
       ctx.stroke();

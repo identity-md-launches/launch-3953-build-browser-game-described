@@ -1,5 +1,5 @@
-// One pool of glowing points for everything small that moves: embers, sparks,
-// wisp trails, pulse bursts and drifting motes. One draw call.
+// One pool of glowing points for everything small that moves: sparks, gas,
+// steam, trails and drifting embers. One draw call.
 import * as THREE from 'three';
 
 const VERTEX = `
@@ -9,7 +9,7 @@ uniform float uScale;
 varying vec4 vColor;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  float haze = exp(-0.00055 * mv.z * mv.z);
+  float haze = exp(-0.00012 * mv.z * mv.z);
   vColor = vec4(aColor.rgb, aColor.a * haze);
   gl_PointSize = min(aSize * uScale / max(0.1, -mv.z), uScale * 0.032);
   gl_Position = projectionMatrix * mv;

@@ -1,38 +1,59 @@
 // Vesper Blackout: a night courier crosses the rooftops of a city that has lost
-// its lights. Restart three rooftop generators, one for each district, and
-// reach the Dawn Lamp on the last tower.
+// its lights. Find the fuses, restart three rooftop generators, one for each
+// district, and wind up the Dawn Lamp on the last tower.
 //
 // This file is the rules of the run. The plan of the city is in layout.ts and
 // what stands on it in city.ts; the way the player moves is in player.ts and
-// the body in hero.ts; what stands in the way is in balloons.ts and crew.ts.
+// the body in hero.ts. What stands in the way is in balloons.ts, crew.ts,
+// glare.ts and tide.ts; what each difficulty changes is in rules.ts; the light
+// that answers every move is in impact.ts and the words of advice in coach.ts.
+//
+// How a run goes: Dockside teaches the wing, the hook and the dash. Copperworks
+// adds the Glares, a second drummer, and more guards by balloon while the gas
+// climbs. Crown Hill has more of everything. Then the Big Top, over
+// the Dawn Lamp, which has to be wound under its light.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import type { Game, GameDefinition, InputState, Kit } from '../platform/kit/types';
+import type { Game, GameDefinition, InputState, Kit, RunOptions } from '../platform/kit/types';
 import { createSound } from './audio';
 import { Balloons, type Balloon, type BalloonEvents } from './balloons';
 import { buildCity } from './city';
-import { Crew, type CrewEvents, type Quarry } from './crew';
+import { Coach } from './coach';
+import { Crew, type CrewEvents, type Hand, type Quarry } from './crew';
+import { Fuses, type FuseEvents } from './fuses';
+import { Glares, type GlareEvents, type Ship } from './glare';
 import { buildHero, type Pose } from './hero';
+import { Impact } from './impact';
 import { DISTRICTS, STREET, makePlan } from './layout';
 import { buildMachines } from './machines';
 import { clearOverlay, drawOverlay, type Marker } from './overlay';
 import { Particles } from './particles';
 import { DASH_RECHARGE, GLIDE_SPEED, GRAPPLE_RANGE, JUMP_SPEED, Player, RUN_SPEED, type Anchor, type Updraft } from './player';
+import { DIFFICULTY, FLASH_COST, FLASH_KICK, FLASH_RANGE, LAMP_SECONDS, TIDE_TOP, TIDE_WAIT, rulesFor } from './rules';
 import { buildSky } from './sky';
+import { buildTide } from './tide';
 
-const CRANK_SECONDS = 6;
 const CRANK_REACH = 5.2;
 const BALLOON_HARM = 0.18;
-const MEND = 0.35;
 /** Staying within this of one spot for this long brings the loose balloons. */
 const LINGER_RANGE = 13;
 const LINGER_SECONDS = 14;
 const LINGER_GAP = 9;
 const EDGE_X = 168;
 const EDGE_Z = 300;
+/** How far a hook reaches a lamp or a balloon, which it only has to hit. */
+const SHOT_RANGE = 50;
+const CHAIN_SECONDS = 6;
+/** How far through a crank the next guards come down: at a generator, and at the Dawn Lamp. */
+const DROPS = [[0.45], [0.25, 0.65], [0.25, 0.65]];
+/** How far the Dawn Lamp winds before the Big Top jams it, by how many times its own lamp has been hooked. */
+const JAMS = [0.34, 0.67];
+const LAMP_DROPS = [0.12, 0.45, 0.78];
+
+type Mark = { kind: 'balloon'; balloon: Balloon } | { kind: 'ship'; ship: Ship } | { kind: 'hand'; hand: Hand };
 
 const clock = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
@@ -47,10 +68,15 @@ function setup(kit: Kit): Game {
   const particles = new Particles(kit.quality === 'low' ? 700 : 2000);
   scene.add(particles.points);
   const machines = buildMachines(kit, scene, plan);
-  const balloons = new Balloons(kit, scene, plan, particles);
+  const fuses = new Fuses(kit, scene, plan, particles);
+  const balloons = new Balloons(kit, scene, plan, particles, fuses.all.map((fuse) => fuse.position));
   const crew = new Crew(kit, scene, plan, particles);
   const hero = buildHero(kit);
   scene.add(hero.group, hero.scarf);
+  const glares = new Glares(kit, scene, plan, particles);
+  const tide = buildTide(kit, scene);
+  const impact = new Impact(kit, scene);
+  const coach = new Coach(kit);
   const sound = createSound(kit);
 
   // A small light that goes where the player goes, so the figure always reads against the dark.
@@ -66,7 +92,7 @@ function setup(kit: Kit): Game {
   const drafts: Updraft[] = [];
   const refreshDrafts = () => {
     drafts.length = 0;
-    for (const tower of plan.vents) drafts.push({ x: tower.x, z: tower.z, from: tower.top, to: tower.top + 34, radius: 4.2 });
+    for (const tower of plan.vents) drafts.push({ x: tower.x, z: tower.z, from: tower.top, to: tower.top + 34, radius: 5.4 });
     machines.generators.forEach((generator) => {
       if (generator.running) drafts.push({ x: generator.x + 8, z: generator.z - 8, from: generator.y, to: generator.y + 40, radius: 4.6 });
     });
@@ -99,11 +125,37 @@ function setup(kit: Kit): Game {
   let releaseIn = 20;
   let stepped = 0;
   let arrived = 0;
-  let taught = 0;
   let dashWas = true;
-  let device: InputState['device'] = 'keyboard';
   let hasTarget = false;
-  let sighted: Balloon | null = null;
+  let sighted: Mark | null = null;
+  let rules = rulesFor(undefined);
+  let spark = 0;
+  let flashed = 0;
+  let flashRest = 0;
+  let shotRest = 0;
+  let crouch = 0;
+  let freeze = 0;
+  let chain = 0;
+  let chainLeft = 0;
+  let skims = 0;
+  let ships = 0;
+  let gas = 0;
+  let gassed = 0;
+  let cough = 0;
+  let drops = 0;
+  let glareIn = 0;
+  let spottedFor = 0;
+  let bossSent = false;
+  let bossDown = false;
+  let winding = false;
+  let atLamp = false;
+  let beenAtLamp = false;
+  let jammed = false;
+  let turnedAway = -1;
+  let peak = 0;
+  const hurtFrom = new THREE.Vector3();
+  const spot = new THREE.Vector3();
+  const lampHome = new THREE.Vector3(plan.lamp.x, plan.lamp.top, plan.lamp.z);
   const lingerAt = new THREE.Vector3();
   const chest = new THREE.Vector3();
   const focus = new THREE.Vector3();
@@ -117,14 +169,23 @@ function setup(kit: Kit): Game {
   const target: Anchor = { hook: new THREE.Vector3(), stand: new THREE.Vector3() };
   const markers: Marker[] = [];
 
+  /** A blow lands: the world holds its breath for a moment. */
+  const hold = (seconds: number) => { if (!kit.reducedMotion) freeze = Math.max(freeze, seconds); };
   const jolt = (amount: number) => { if (!kit.reducedMotion) shake = Math.max(shake, amount); };
 
   const player = new Player(plan, {
-    jumped() { sound.play('jump'); },
+    jumped() {
+      sound.play('jump');
+      spot.copy(player.position).setY(player.position.y + 0.1);
+      impact.ring(spot, 0x9fc4d8, 1.6, 0.3, 0.45);
+    },
     landed(speed) {
       const strength = Math.min(1, speed / 26);
       sound.play('land', strength);
       jolt(strength * 0.16);
+      crouch = Math.max(crouch, strength);
+      spot.copy(player.position).setY(player.position.y + 0.1);
+      if (strength > 0.3) impact.ring(spot, 0xbcd2e2, 1.5 + strength * 3, 0.4, 0.5);
       const { x, y, z } = player.position;
       for (let i = 0; i < 6 + strength * 18; i += 1) {
         const a = Math.random() * Math.PI * 2;
@@ -132,33 +193,66 @@ function setup(kit: Kit): Game {
         particles.emit({ x, y: y + 0.15, z, vx: Math.cos(a) * v, vy: 0.5, vz: Math.sin(a) * v, life: 0.7, size: 0.7, r: 0.1, g: 0.12, b: 0.15, drag: 3 });
       }
     },
-    opened() { sound.play('open'); },
+    opened() {
+      sound.play('open');
+      spot.copy(player.position).setY(player.position.y + 1.4);
+      impact.ring(spot, 0xffce8a, 3.2, 0.3, 0.5, camera.quaternion);
+    },
     folded() { sound.play('fold'); glideBest = Math.max(glideBest, glideNow); glideNow = 0; },
-    dashed() { sound.play('dash'); },
-    fired() { sound.play('fire'); },
+    dashed() {
+      sound.play('dash');
+      spot.copy(player.position).setY(player.position.y + 1);
+      impact.ring(spot, 0xffa552, 2.4, 0.28, 0.8, camera.quaternion);
+      impact.glow(spot, 0xffa552, 60, 9);
+    },
+    fired() {
+      sound.play('fire');
+      impact.ring(player.anchor.hook, 0x7af0dc, 1.6, 0.35, 0.9, camera.quaternion);
+      impact.glow(player.anchor.hook, 0x7af0dc, 50, 7);
+    },
     refused() { sound.play('refused'); },
     arrived() {
       sound.play('arrive');
       arrived = 0.22;
+      crouch = 0.8;
+      spot.copy(player.position).setY(player.position.y + 0.1);
+      impact.ring(spot, 0xffce8a, 3, 0.35, 0.7);
       particles.burst(player.position.x, player.position.y + 0.2, player.position.z, 10, 3, 0.4, 0.14, 1.4, 1, 0.5, -5);
     },
   });
 
-  type Taught = 'jump' | 'primary' | 'use' | 'dash';
-  const TOUCH: Record<Taught, string> = { jump: 'tap Jump / Glide', primary: 'tap Grapple', use: 'hold Crank', dash: 'tap Dash' };
-  const PAD: Record<Taught, string> = { jump: 'press A', primary: 'pull the right trigger', use: 'hold X', dash: 'press B' };
-  const KEYS: Record<Taught, string> = { jump: 'press Space', primary: 'click or press F', use: 'hold E', dash: 'press Shift' };
-  const press = (action: Taught): string => (device === 'touch' ? TOUCH[action] : device === 'gamepad' ? PAD[action] : KEYS[action]);
-  const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+  const earn = (amount: number) => {
+    const was = spark;
+    spark = Math.min(1, spark + amount * rules.spark);
+    if (was < FLASH_COST && spark >= FLASH_COST) {
+      sound.play('full');
+      coach.once('flash', `Spark for a flash. ${coach.How('secondary')}: it stuns guards, pops balloons and blinds a Glare.`, 6.5);
+    }
+  };
+
+  /** Points for a move, worth more while moves follow each other. */
+  const reward = (points: number, words: string, at: THREE.Vector3) => {
+    chain += 1;
+    chainLeft = CHAIN_SECONDS;
+    const times = Math.min(5, 1 + Math.floor((chain - 1) / 2));
+    const worth = Math.round(points * times * rules.worth);
+    score += worth;
+    impact.say(times > 1 ? `${words} +${worth} (x${times})` : `${words} +${worth}`, at.x, at.y, at.z);
+  };
 
   const harm = (amount: number, fromX: number, fromZ: number, push: number) => {
     if (over || mercy > 0) return;
-    health = Math.max(0, health - amount);
+    health = Math.max(0, health - amount * rules.harm);
     if (health < 0.005) health = 0;
-    mercy = 0.9;
+    mercy = 1.2;
     hurt = 1;
+    chain = 0;
+    hurtFrom.set(fromX, 0, fromZ);
     jolt(0.3);
+    hold(0.06);
+    crouch = 0.7;
     sound.play('hurt');
+    impact.glow(chest, 0xff5a3c, 120, 7);
     const d = Math.hypot(player.position.x - fromX, player.position.z - fromZ) || 1;
     if (player.mode === 'ground' || player.mode === 'air') {
       player.velocity.x += ((player.position.x - fromX) / d) * push;
@@ -166,28 +260,108 @@ function setup(kit: Kit): Game {
     }
   };
 
+  const popGlow = (balloon: Balloon) => {
+    impact.glow(balloon.position, balloon.loose ? 0xff7a5a : 0xffe07a, 130, 8);
+    impact.ring(balloon.position, balloon.loose ? 0xff8a6a : 0xffe58a, 3.6, 0.35, 0.9, camera.quaternion);
+  };
   const balloonEvents: BalloonEvents = {
     touched(balloon) {
       sound.play('pop');
       sound.play('giggle');
+      popGlow(balloon);
       harm(BALLOON_HARM, balloon.position.x, balloon.position.z, 3);
     },
     loosed() { sound.play('loosed'); },
+    skimmed(balloon, near) {
+      skims += 1;
+      sound.play('skim', 0.6 + near * 0.6);
+      impact.glow(balloon.position, 0x9fe8ff, 60, 8);
+      reward(20 + Math.round(near * 6) * 5, near > 0.7 ? 'Hair\'s breadth' : 'Near miss', balloon.position);
+      earn(0.12 + near * 0.12);
+      coach.once('skim', 'Flying close past a balloon earns Spark. So does knocking guards down.', 5);
+    },
   };
+  const DOWNED: Record<string, string> = { dash: 'Knocked flat', drop: 'From above', hook: 'Hooked in', glide: 'Fly-by', dazed: 'Out cold', blast: 'Own fireworks', shot: 'Shot down' };
   const crewEvents: CrewEvents = {
     hurt(amount, from) { if (player.dashTimer <= 0) harm(amount, from.x, from.z, 7); },
     noticed() { sound.play('noticed'); },
     threw() { sound.play('throw'); },
-    burst() { sound.play('burst'); },
-    downed(at) {
+    burst(at) { sound.play('burst'); impact.glow(at, 0x7dffa0, 60, 7); },
+    beat(at) { sound.play('beat'); jolt(at.distanceTo(player.position) < 16 ? 0.14 : 0); impact.glow(spot.set(at.x, at.y + 0.6, at.z), 0xffa070, 90, 7); },
+    clanged(at) {
+      sound.play('clang');
+      hold(0.05);
+      jolt(0.16);
+      player.dashTimer = 0;
+      const d = Math.hypot(player.position.x - at.x, player.position.z - at.z) || 1;
+      player.velocity.set(((player.position.x - at.x) / d) * 11, 0, ((player.position.z - at.z) / d) * 11);
+      impact.glow(at, 0xffe2a0, 160, 9);
+      impact.ring(at, 0xffe2a0, 2.8, 0.3, 1, camera.quaternion);
+      particles.burst(at.x, at.y, at.z, 18, 8, 0.4, 0.14, 2.6, 2, 1, -9);
+      impact.say('Blocked: get behind', at.x, at.y + 1.6, at.z, 'bad');
+    },
+    downed(hand, how) {
       downed += 1;
-      score += 75;
+      spot.set(hand.position.x, hand.position.y + 1.3, hand.position.z);
+      reward(hand.drummer ? 150 : 75, DOWNED[how], spot);
+      earn(hand.drummer ? 0.3 : 0.2);
+      // Going at them pays: a little health back for each.
+      if (health > 0) health = Math.min(1, health + (hand.drummer ? 0.08 : 0.04));
       sound.play('down');
+      hold(hand.drummer ? 0.09 : 0.06);
       jolt(0.18);
-      particles.burst(at.x, at.y + 1.3, at.z, 22, 7, 0.5, 0.2, 2, 1.4, 0.6, -6);
+      impact.glow(spot, 0xffc27a, 150, 8);
+      impact.ring(spot, 0xffd9a0, hand.drummer ? 5 : 3.6, 0.35, 0.9, camera.quaternion);
+      particles.burst(spot.x, spot.y, spot.z, hand.drummer ? 40 : 22, 7, 0.5, 0.2, 2, 1.4, 0.6, -6);
     },
   };
-  const quarry: Quarry = { position: player.position, velocity: player.velocity, dashing: false, dropping: false, arriving: false };
+  const glareEvents: GlareEvents = {
+    spotted() {
+      sound.play('spotted');
+      spottedFor = 2.2;
+      crew.stir(player.position);
+      coach.once('spotted', `A Glare has you. Put a wall between you, outrun it, or aim at its lamp and ${coach.how('primary')}.`, 6.5, true);
+    },
+    fired() { sound.play('rocket'); },
+    boomed(at) {
+      const away = at.distanceTo(chest);
+      sound.play('boom', Math.max(0.15, 1 - away / 60));
+      impact.glow(at, 0xffa050, 260, 6);
+      impact.ring(at, 0xffc080, 6, 0.4, 1, camera.quaternion);
+      jolt(Math.max(0, 0.3 - away * 0.02));
+      if (away < 2.7 && player.dashTimer <= 0) harm(0.13, at.x, at.z, 8);
+      crew.blast(at, 3.4, crewEvents);
+      balloons.popNear(at, 3.4);
+    },
+    shed(at) { balloons.release(player.position, 5.4, balloonEvents, at); },
+    crashed(ship) {
+      sound.play('crash');
+      impact.glow(ship.position, 0xff9a4a, 1200, 2.4);
+      impact.ring(ship.position, 0xffb070, 16 * ship.size, 0.9, 1);
+      jolt(0.5);
+      crew.blast(ship.position, 6 * ship.size, crewEvents);
+    },
+  };
+  const fuseEvents: FuseEvents = {
+    taken(fuse, clean) {
+      balloons.free(fuse.index);
+      sound.play('fuse');
+      impact.glow(fuse.position, 0xffc050, 80, 4);
+      impact.ring(fuse.position, 0xffd070, 3, 0.5, 0.8, camera.quaternion);
+      particles.burst(fuse.position.x, fuse.position.y, fuse.position.z, 40, 9, 0.9, 0.2, 2.6, 1.7, 0.6, -3);
+      health = Math.min(1, health + 0.06);
+      reward(clean ? 250 : 120, clean ? 'Clean catch' : 'Fuse', fuse.position);
+      earn(clean ? 0.35 : 0.12);
+      const left = fuses.needed(fuse.district) - fuses.held(fuse.district);
+      const name = DISTRICTS[fuse.district];
+      if (fuse.district !== lit) coach.say(`A fuse for ${name}, for later.`, 3.5);
+      else if (left === 0) coach.now(`That is every fuse for ${name}. Take them to its generator, under the amber beam.`, 5.5);
+      else if (fuse.index === 0) coach.now(`A drummer has the next one. Jump his beat. His drum stops a dash: ${coach.how('dash')} from behind, or drop on him.`, 7.5);
+      else coach.say(`${left} more for ${name}.`, 3);
+    },
+    dropped(fuse) { impact.glow(fuse.position, 0xffc050, 140, 4); },
+  };
+  const quarry: Quarry = { position: player.position, velocity: player.velocity, dashing: false, dropping: false, arriving: false, diving: false, grounded: true };
 
   const finish = (win: boolean, title: string, reason: string) => {
     if (over) return;
@@ -196,15 +370,24 @@ function setup(kit: Kit): Game {
     sound.crank(0);
     sound.play(win ? 'win' : 'lose');
     glideBest = Math.max(glideBest, glideNow);
+    let timed = clock(time);
+    if (win) {
+      // The quickest win at each difficulty is kept.
+      const key = `quickest-${rules.id}`;
+      const before = kit.store.get(key);
+      const quickest = typeof before === 'number' && before > 0 ? before : Infinity;
+      if (time < quickest) { kit.store.set(key, Math.round(time)); timed += quickest < Infinity ? ' (new best)' : ''; } else timed += ` (best ${clock(quickest)})`;
+    }
     kit.end({
       won: win,
       title,
       reason,
       results: [
-        { label: 'Time', value: clock(time) },
+        { label: 'Time', value: timed },
         { label: 'Districts lit', value: `${lit} of ${DISTRICTS.length}` },
         { label: 'Guards knocked down', value: String(downed) },
-        { label: 'Balloons popped', value: String(popped) },
+        { label: 'Glares brought down', value: String(ships) },
+        { label: 'Near misses', value: String(skims) },
         { label: 'Longest glide', value: `${Math.round(glideBest)} m` },
       ],
     });
@@ -214,10 +397,18 @@ function setup(kit: Kit): Game {
     const generator = machines.generators[index];
     generator.running = true;
     generator.charge = 1;
+    drops = 0;
+    glares.dismiss();
+    glareIn = 7;
+    gas = Math.max(0, gas - 4.5);
+    crew.blast(spot.set(generator.x, generator.y, generator.z), 16, crewEvents);
+    impact.glow(spot.set(generator.x, generator.y + 4, generator.z), 0xffd890, 900, 1.6);
+    impact.ring(spot, 0xffd890, 40, 1.3, 1);
+    hold(0.12);
     city.power(index);
     lit += 1;
-    score += 500 + Math.max(0, Math.round(240 - time));
-    health = Math.min(1, health + MEND);
+    score += Math.round((500 + Math.max(0, Math.round(300 - time))) * rules.worth);
+    health = Math.min(1, health + rules.mend);
     refreshDrafts();
     sound.play('power');
     jolt(0.35);
@@ -226,9 +417,10 @@ function setup(kit: Kit): Game {
     linger = 0;
     if (lit === DISTRICTS.length) {
       machines.setLamp('ready');
-      kit.hud.say('The whole city is lit. Now reach the Dawn Lamp on the tall north tower.', 6);
+      coach.now('The whole city is lit. Now for the Dawn Lamp, on the tall north tower.', 6);
     } else {
-      kit.hud.say(`${DISTRICTS[index]} is lit. Glide through the steam from the vents to climb.`, 5.5);
+      coach.now(`${DISTRICTS[index]} is lit, and its fans push the gas back. ${DISTRICTS[lit]} needs ${fuses.needed(lit)} fuses.`, 5.5);
+      coach.once('steam', 'Glide into the steam over a vent and it lifts you. The next fuse hangs in one.', 5.5);
     }
   };
 
@@ -289,8 +481,8 @@ function setup(kit: Kit): Game {
       const r = Math.random() * draft.radius * 0.7;
       particles.emit({ x: draft.x + Math.cos(a) * r, y: draft.from + 0.3, z: draft.z + Math.sin(a) * r, vx: 0, vy: 9 + Math.random() * 5, vz: 0, life: 2.4, size: 2, r: 0.1, g: 0.12, b: 0.13 });
     }
-    if (cranking >= 0 && Math.random() < dt * 40) {
-      const generator = machines.generators[cranking];
+    if ((cranking >= 0 || winding) && Math.random() < dt * 40) {
+      const generator = winding ? machines.lamp : machines.generators[cranking];
       particles.emit({ x: generator.x - 1.1 + (Math.random() - 0.5), y: generator.y + 1.3 + (Math.random() - 0.5), z: generator.z + 1.6, vx: (Math.random() - 0.5) * 4, vy: 2 + Math.random() * 2, vz: 1 + Math.random() * 2, life: 0.6, size: 0.13, r: 2.6, g: 1.7, b: 0.6, lift: -9 });
     }
     if (Math.random() < dt * 8) {
@@ -304,8 +496,12 @@ function setup(kit: Kit): Game {
   const animate = (dt: number) => {
     world += dt;
     hurt = Math.max(0, hurt - dt * 2.4);
+    flashed = Math.max(0, flashed - dt * 2.6);
+    crouch = Math.max(0, crouch - dt * 4.5);
+    impact.update(dt, camera);
+    if (scene.fog) tide.update(dt, world, gas, player.position, scene.fog.color);
     const flat = Math.hypot(player.velocity.x, player.velocity.z);
-    const pose: Pose = cranking >= 0 ? 'crank' : player.mode === 'mantle' ? 'zip' : player.mode;
+    const pose: Pose = cranking >= 0 || winding ? 'crank' : player.mode === 'mantle' ? 'zip' : player.mode;
     hero.group.position.copy(player.position);
     hero.group.rotation.y = player.facing;
     const blink = mercy > 0 && !over && !kit.reducedMotion && Math.floor(world * 15) % 2 === 0;
@@ -313,7 +509,7 @@ function setup(kit: Kit): Game {
     hero.scarf.visible = hero.group.visible;
     hero.update(dt, world, {
       pose, run: Math.min(1, flat / RUN_SPEED), rising: player.velocity.y, bank: player.bank, dive: player.dive,
-      dash: player.dashTimer > 0 ? 1 : 0, fallen: over && !won && health <= 0,
+      dash: player.dashTimer > 0 ? 1 : 0, fallen: over && !won && health <= 0, flash: flashed, crouch,
     });
     lantern.position.set(player.position.x + Math.sin(player.facing) * 0.5, player.position.y + 3.4, player.position.z + Math.cos(player.facing) * 0.5);
 
@@ -343,7 +539,9 @@ function setup(kit: Kit): Game {
     }
     const danger = over ? 0 : Math.max(0, 1 - balloons.nearest(chest) / 26);
     const rush = over ? 0 : Math.min(1, Math.max(0, player.velocity.length() - 7) / 24);
-    sound.update(dt, { lit: warm, rush, hum, running, danger });
+    const stand = over ? 0 : winding ? 1 : cranking >= 0 ? 0.85 : glares.boss ? 0.8 : glares.locked ? 0.6 : 0;
+    peak += (stand - peak) * Math.min(1, dt * (stand > peak ? 3 : 0.7));
+    sound.update(dt, { lit: warm, rush, hum, running, danger, peak });
   };
 
   // ---- drawing, with a soft glow on everything bright ----------------------
@@ -369,99 +567,253 @@ function setup(kit: Kit): Game {
   const readouts = (input: InputState) => {
     const hud = kit.hud;
     const all = lit === DISTRICTS.length;
-    hud.objective(all ? 'Reach the Dawn Lamp' : 'Restart the generators');
+    const need = all ? 0 : fuses.needed(lit);
+    const have = all ? 0 : fuses.held(lit);
+    hud.objective(all ? (jammed ? 'Hook the Big Top searchlight' : beenAtLamp ? 'Wind the Dawn Lamp' : 'Reach the Dawn Lamp') : have < need ? `${DISTRICTS[lit]}: find the fuses` : `${DISTRICTS[lit]}: restart the generator`);
     hud.meter('health', 'Health', health);
+    hud.meter('spark', spark >= FLASH_COST ? 'Spark: flash ready' : 'Spark', spark);
     hud.meter('dash', 'Dash', player.dashReady);
+    hud.meter('boss', 'Big Top', glares.boss ? glares.boss.hearts / 4 : null);
     hud.counter('districts', 'Districts lit', `${lit} / ${DISTRICTS.length}`);
+    hud.counter('fuses', 'Fuses', all ? null : `${have} / ${need}`);
     hud.counter('score', 'Score', String(Math.floor(score)));
     hud.crosshair(!over);
 
     markers.length = 0;
-    // The nearest dark generator is marked in the view; the others show on the compass, and by their beams.
+    // The nearest thing to fetch is marked in the view; the others show on the compass, and by their beams.
     let first: Marker | null = null;
-    for (const generator of machines.generators) {
-      if (generator.running) continue;
-      const marker: Marker = { x: generator.x, y: generator.y + 4.6, z: generator.z, color: 'rgba(255, 158, 96, 0.98)', quiet: true };
+    if (!all && have >= need) {
+      const generator = machines.generators[lit];
+      first = { x: generator.x, y: generator.y + 4.6, z: generator.z, color: 'rgba(255, 158, 96, 0.98)', quiet: true };
+      markers.push(first);
+    } else for (const fuse of fuses.all) {
+      if (fuse.district !== lit || fuse.state === 'held' || fuse.state === 'reeling') continue;
+      const marker: Marker = { x: fuse.position.x, y: fuse.position.y + 1.8, z: fuse.position.z, color: 'rgba(255, 208, 104, 1)', quiet: true };
       markers.push(marker);
       if (!first || distanceTo(marker) < distanceTo(first)) first = marker;
     }
     if (first) first.quiet = false;
+    for (const ship of glares.ships) if (ship.state === 'hunting') markers.push({ x: ship.position.x, y: ship.position.y, z: ship.position.z, color: 'rgba(255, 138, 120, 1)', quiet: true });
     if (all) markers.push({ x: machines.lamp.x, y: machines.lamp.y + 6, z: machines.lamp.z, color: 'rgba(255, 222, 140, 1)', urgent: true });
     const at = cranking >= 0 ? cranking : prompted;
-    const ring = at >= 0 && !machines.generators[at].running && (cranking >= 0 || machines.generators[at].charge > 0) ? machines.generators[at] : null;
+    const lampRing = winding || (atLamp && machines.lamp.charge > 0);
+    const ring = lampRing ? machines.lamp : at >= 0 && !machines.generators[at].running && (cranking >= 0 || machines.generators[at].charge > 0) ? machines.generators[at] : null;
     const aloft = player.mode === 'glide' || player.mode === 'air';
     const over0 = aloft && player.velocity.y < 1 && plan.floor(player.position.x, player.position.z, player.position.y, 0, 0.1) < 0;
+    const low = over0 ? Math.max(0, 1 - (player.position.y - Math.max(STREET, tide.level)) / 15) : 0;
     let hook: { x: number; y: number; z: number; pop: boolean } | null = null;
-    if (sighted) hook = { x: sighted.position.x, y: sighted.position.y, z: sighted.position.z, pop: true };
+    if (sighted) {
+      const seen = sighted.kind === 'balloon' ? sighted.balloon.position : sighted.kind === 'ship' ? sighted.ship.lamp : sighted.hand.chest;
+      hook = { x: seen.x, y: seen.y, z: seen.z, pop: true };
+    }
     else if (hasTarget) hook = { x: target.hook.x, y: target.hook.y, z: target.hook.z, pop: false };
     drawOverlay(hud.canvas, hud.layout(), {
-      camera, markers, playerX: player.position.x, playerZ: player.position.z, health, hurt, hook,
-      street: over0 ? Math.max(0, 1 - (player.position.y - STREET) / 15) : 0,
-      streetWords: 'Too low: grapple a roof',
-      channel: ring ? { x: ring.x, y: ring.y + 3.6, z: ring.z, progress: ring.charge } : null,
+      camera, markers, playerX: player.position.x, playerZ: player.position.z, health, hurt, hurtX: hurtFrom.x, hurtZ: hurtFrom.z, hook,
+      lock: glares.lock, locked: glares.locked, words: impact.words, gassed, flash: flashed,
+      street: gassed > 0.1 ? 1 : low > 0.02 ? low : spottedFor > 0 ? Math.min(1, spottedFor) : 0,
+      streetWords: gassed > 0.1 ? 'In the gas: climb out' : low > 0.02 ? 'Too low: grapple a roof' : 'Spotted: break the beam',
+      channel: ring ? { x: ring.x, y: ring.y + (lampRing ? 5.6 : 3.6), z: ring.z, progress: ring.charge } : null,
       reducedMotion: kit.reducedMotion, time: world,
     });
   };
 
-  /** One tip at a time, each when it first matters. */
+  /** Tips for the opening, each when it first matters. The rest are given by what happens. */
   const teach = () => {
-    if (taught === 0 && time > 0.4) {
-      taught = 1;
-      kit.hud.say(`Follow a marker to a generator. ${sentence(press('jump'))} at the edge, then again in the air to open your wing.`, 7);
-    } else if (taught === 1 && time > 9) {
-      taught = 2;
-      kit.hud.say(`To climb, aim at a roof edge until the brackets show, then ${press('primary')}.`, 6);
-    } else if (taught === 2 && time > 19) {
-      taught = 3;
-      kit.hud.say(`Do not touch balloons: aim and ${press('primary')} to pop them. To knock a guard down, ${press('dash')}.`, 6.5);
+    if (time > 0.4) coach.once('start', `Fly to the gold beam. ${coach.How('jump')} at the edge, then again in the air to open your wing.`, 6.5, true);
+    if (fuses.all[0].state === 'waiting' && player.position.distanceTo(fuses.all[0].position) < 46) coach.once('fuse', `Fly through the fuse, under its balloons. Or aim at them and ${coach.how('primary')} to pop both.`, 6.5);
+    if (time > 17) coach.once('climb', `To climb, aim at a roof edge until the brackets show, then ${coach.how('primary')}.`, 5.5);
+    if (gas > 0.8) coach.once('gas', 'Laughing gas is filling the streets, and it climbs. Lighting a district pushes it back.', 5.5);
+  };
+
+  const flash = () => {
+    if (flashRest > 0) return;
+    if (spark < FLASH_COST) {
+      flashRest = 0.4;
+      sound.play('refused');
+      impact.say('Not enough Spark', chest.x, chest.y + 1.6, chest.z, 'bad');
+      return;
+    }
+    spark -= FLASH_COST;
+    flashRest = 0.7;
+    flashed = 1;
+    sound.play('flash');
+    jolt(0.12);
+    impact.flash(chest, FLASH_RANGE);
+    spot.copy(player.position).setY(player.position.y + 0.15);
+    impact.ring(spot, 0xbfe9ff, FLASH_RANGE, 0.5, 1);
+    particles.burst(chest.x, chest.y, chest.z, 60, 17, 0.7, 0.2, 1.6, 2, 2.6, -2);
+    const stunned = crew.dazzle(player.position, FLASH_RANGE, 4);
+    const burst = balloons.popNear(chest, FLASH_RANGE * 0.8);
+    const blind = glares.dazzle(player.position, 46, 5);
+    glares.douse(chest, FLASH_RANGE);
+    popped += burst;
+    if (burst > 0) sound.play('pop');
+    if (stunned + burst + blind > 0) reward(15 * (stunned + burst + blind), 'Flash', chest);
+    // Beside a machine being wound, the same flash kicks it on.
+    if (cranking >= 0 || winding) {
+      const machine = winding ? machines.lamp : machines.generators[cranking];
+      if (!jammed) machine.charge = Math.min(0.999, machine.charge + (winding ? FLASH_KICK * 0.4 : FLASH_KICK));
+      impact.say(jammed ? 'Still jammed' : 'Kicked on', machine.x, machine.y + 5, machine.z);
     }
   };
 
   const crank = (dt: number, input: InputState) => {
+    const grounded = player.mode === 'ground';
+    const beside = (place: { x: number; y: number; z: number }): boolean => grounded && distanceTo(place) < CRANK_REACH && Math.abs(player.position.y - place.y) < 1.2;
     let near = -1;
+    let wrong = -1;
     machines.generators.forEach((generator, i) => {
-      if (!generator.running && distanceTo(generator) < CRANK_REACH && Math.abs(player.position.y - generator.y) < 1.2 && player.mode === 'ground') near = i;
+      generator.wanted = i === lit;
+      if (generator.running || !beside(generator)) return;
+      if (i === lit && fuses.held(i) >= fuses.needed(i)) near = i; else wrong = i;
     });
-    if (near >= 0 && near !== prompted) kit.hud.say(`${sentence(press('use'))} to restart the ${DISTRICTS[near]} generator.`, 4);
-    prompted = near;
-    const was = cranking;
-    cranking = near >= 0 && input.held('use') && hurt < 0.5 ? near : -1;
-    player.planted = cranking >= 0;
-    if (cranking >= 0) {
-      const generator = machines.generators[cranking];
-      if (was < 0) {
-        // The noise brings everyone on the roof, and a balloon for each district already lit.
-        crew.alarm(plan.generators[cranking], player.position);
-        if (generator.charge < 0.05) for (let i = 0; i <= lit; i += 1) balloons.release(player.position, 4.6 + lit * 0.5, balloonEvents);
-      }
-      generator.charge = Math.min(1, generator.charge + dt / CRANK_SECONDS);
-      player.facing = Math.atan2(generator.x - player.position.x, generator.z - player.position.z);
-      if (generator.charge >= 1) { light(cranking); cranking = -1; player.planted = false; }
+    if (wrong >= 0 && wrong !== turnedAway) {
+      const short = fuses.needed(wrong) - fuses.held(wrong);
+      coach.now(wrong !== lit ? `The current runs north: light ${DISTRICTS[lit]} first.` : `This one is missing ${short} ${short === 1 ? 'fuse' : 'fuses'}. Follow the gold beams.`, 4);
     }
-    sound.crank(cranking >= 0 ? machines.generators[cranking].charge + 0.02 : 0);
+    turnedAway = wrong;
+    if (near >= 0 && near !== prompted) coach.once(`crank${near}`, `${coach.How('use')} to restart the ${DISTRICTS[near]} generator. The noise will bring them.`, 4, true);
+    prompted = near;
+    const ready = lit === DISTRICTS.length;
+    const wasAt = atLamp;
+    atLamp = ready && beside(machines.lamp);
+    if (atLamp) beenAtLamp = true;
+    if (atLamp && !wasAt) coach.once('lamp', `${coach.How('use')} to wind the Dawn Lamp. Bring the Big Top down and it winds twice as fast.`, 7, true);
+    const was = cranking >= 0 || winding;
+    const turning = input.held('use') && hurt < 0.5;
+    cranking = near >= 0 && turning ? near : -1;
+    winding = atLamp && turning;
+    player.planted = cranking >= 0 || winding;
+    if (cranking >= 0 || winding) {
+      const machine = winding ? machines.lamp : machines.generators[cranking];
+      const tower = winding ? plan.lamp : plan.generators[cranking];
+      if (!was) {
+        // The noise brings everyone on the roof, and a balloon for each district already lit.
+        crew.alarm(tower, player.position);
+        if (machine.charge < 0.02) for (let i = 0; i <= Math.min(2, lit); i += 1) balloons.release(player.position, 4.6 + lit * 0.5, balloonEvents);
+      }
+      const seconds = winding ? LAMP_SECONDS / (bossDown ? 2 : 1) : rules.crank;
+      // The Big Top's light holds the lamp's gears until it has been put out once, and then once more.
+      const boss = glares.boss;
+      const most = winding && boss ? JAMS[4 - boss.hearts] ?? 1 : 1;
+      if (machine.charge < most) machine.charge = Math.min(most, machine.charge + dt / seconds);
+      const stuck = machine.charge >= most && most < 1;
+      if (stuck && !jammed) {
+        sound.play('clang');
+        jolt(0.15);
+        impact.say('Jammed', machine.x, machine.y + 5, machine.z, 'bad');
+        coach.now(`The Big Top has jammed the lamp. Aim at its searchlight and ${coach.how('primary')} to free it.`, 6);
+      }
+      jammed = stuck;
+      const steps = winding ? LAMP_DROPS : DROPS[cranking];
+      if (drops < steps.length && machine.charge >= steps[drops]) {
+        drops += 1;
+        if (crew.drop(tower, rules.drops[lit], player.position) > 0) {
+          sound.play('drop');
+          coach.once('drop', `Guards, coming down by balloon. Keep cranking, and flash: it stuns them and kicks the machine on.`, 6, true);
+        }
+      }
+      player.facing = Math.atan2(machine.x - player.position.x, machine.z - player.position.z);
+      if (cranking >= 0 && machine.charge >= 1) { light(cranking); cranking = -1; player.planted = false; }
+    }
+    sound.crank(winding ? machines.lamp.charge + 0.02 : cranking >= 0 ? machines.generators[cranking].charge + 0.02 : 0);
   };
 
-  const shoot = (balloon: Balloon) => {
-    balloons.pop(balloon);
-    popped += 1;
-    score += 25;
+  /** The nearest thing in the air a hook would go through. */
+  const markInSight = (skip: number): Mark | null => {
+    let mark: Mark | null = null;
+    let nearest = Infinity;
+    const balloon = balloons.inSight(camera.position, look, skip, SHOT_RANGE);
+    if (balloon) { mark = { kind: 'balloon', balloon }; nearest = balloon.position.distanceTo(camera.position); }
+    const ship = glares.inSight(camera.position, look, skip, SHOT_RANGE + 4);
+    if (ship && ship.distance < nearest) { mark = { kind: 'ship', ship: ship.ship }; nearest = ship.distance; }
+    const hand = crew.inSight(camera.position, look, skip, SHOT_RANGE);
+    if (hand && hand.distance < nearest) mark = { kind: 'hand', hand: hand.hand };
+    return mark;
+  };
+
+  const shoot = (mark: Mark) => {
+    shotRest = 0.28;
     sound.play('fire');
-    sound.play('pop');
+    const at = mark.kind === 'balloon' ? mark.balloon.position : mark.kind === 'ship' ? mark.ship.lamp : mark.hand.chest;
     hero.hand(hand);
-    tip.copy(balloon.position).sub(hand);
-    for (let i = 0; i < 14; i += 1) particles.emit({ x: hand.x + (tip.x * i) / 14, y: hand.y + (tip.y * i) / 14, z: hand.z + (tip.z * i) / 14, vx: 0, vy: 0, vz: 0, life: 0.25, size: 0.22, r: 1.6, g: 1.1, b: 0.5 });
+    tip.copy(at).sub(hand);
+    for (let i = 0; i < 18; i += 1) particles.emit({ x: hand.x + (tip.x * i) / 18, y: hand.y + (tip.y * i) / 18, z: hand.z + (tip.z * i) / 18, vx: 0, vy: 0, vz: 0, life: 0.28, size: 0.24, r: 1.6, g: 1.1, b: 0.5 });
+    if (mark.kind === 'balloon') {
+      balloons.pop(mark.balloon);
+      popped += 1;
+      sound.play('pop');
+      popGlow(mark.balloon);
+      reward(25, 'Pop', mark.balloon.position);
+      earn(0.07);
+    } else if (mark.kind === 'hand') {
+      sound.play('pop');
+      impact.ring(at, 0xff8a6a, 4, 0.35, 0.9, camera.quaternion);
+      crew.shoot(mark.hand, crewEvents);
+    } else {
+      const { ship } = mark;
+      sound.play('shot');
+      hold(0.07);
+      jolt(0.12);
+      impact.glow(ship.lamp, 0xfff0c0, 420, 6);
+      impact.ring(ship.lamp, 0xfff0c0, 4 * ship.size, 0.4, 1, camera.quaternion);
+      const last = glares.strike(ship);
+      reward(last ? (ship.boss ? 800 : 250) : 80, last ? (ship.boss ? 'Big Top down' : 'Glare down') : 'Lamp out', ship.lamp);
+      earn(last ? 0.4 : 0.15);
+      if (!last) return;
+      ships += 1;
+      if (ship.boss) { bossDown = true; coach.now('The Big Top is down. The Dawn Lamp winds twice as fast now.', 5); }
+      else glareIn = 34;
+    }
+  };
+
+  /** What is hunting the player from above, and when it is sent. */
+  const hunt = (dt: number) => {
+    if (lit === DISTRICTS.length) {
+      if (!bossSent && distanceTo(machines.lamp) < 105) {
+        bossSent = true;
+        glares.send(1, true, lampHome);
+        if (rules.id === 'fierce') glares.send(1, false, player.position);
+        sound.play('spotted');
+        coach.now('The Big Top, over the Dawn Lamp. Hook its lamp whenever it is lit, or wind under fire.', 6.5);
+      }
+    } else {
+      glareIn -= dt;
+      const want = rules.glares[lit];
+      if (glareIn <= 0 && glares.flying < want) {
+        glareIn = 34;
+        glares.send(want - glares.flying, false, player.position);
+        coach.once('glare', `A Glare: an airship with a searchlight. Stay out of the beam, or hook its lamp twice to bring it down.`, 6.5);
+      }
+    }
+    glares.update(dt, world, chest, lampHome, rules.temper * (1 + lit * 0.06), rules.lock, camera.position, glareEvents);
+  };
+
+  /** The gas in the streets: it climbs, and it chokes whoever is down in it. */
+  const breathe = (dt: number) => {
+    if (time > TIDE_WAIT) gas = Math.min(TIDE_TOP, gas + (rules.tide / 60) * dt);
+    const inside = tide.level > 0.5 && player.position.y < tide.level + 0.2;
+    gassed += ((inside ? 1 : 0) - gassed) * Math.min(1, dt * (inside ? 6 : 2.5));
+    if (!inside) return;
+    health = Math.max(0, health - 0.13 * rules.harm * dt);
+    cough -= dt;
+    if (cough <= 0) { cough = 1.3; sound.play('cough'); }
   };
 
   const game: Game = {
     scene,
     camera,
     render,
-    start() {
+    start(options: RunOptions) {
+      rules = rulesFor(options.difficulty);
+      crew.beats = rules.beats;
       const { start } = plan;
       player.reset(start.x, start.top, start.z - 3);
       time = 0; score = 0; progress = 0; health = 1; mercy = 0; hurt = 0; shake = 0;
       over = false; won = false; lit = 0; downed = 0; popped = 0; glideNow = 0; glideBest = 0;
-      cranking = -1; prompted = -1; linger = 0; releaseIn = 20; stepped = 0; arrived = 0; taught = 0; dashWas = true;
+      cranking = -1; prompted = -1; linger = 0; releaseIn = 20; stepped = 0; arrived = 0; dashWas = true;
+      spark = 0; flashed = 0; flashRest = 0; shotRest = 0; crouch = 0; freeze = 0; chain = 0; chainLeft = 0; skims = 0; ships = 0;
+      gas = 0; gassed = 0; cough = 0; drops = 0; glareIn = 25; spottedFor = 0; bossSent = false; bossDown = false; winding = false; atLamp = false; beenAtLamp = false; jammed = false; turnedAway = -1; peak = 0;
       hasTarget = false; sighted = null;
       lingerAt.copy(player.position);
       camYaw = 0;
@@ -470,14 +822,28 @@ function setup(kit: Kit): Game {
       machines.reset();
       balloons.reset();
       crew.reset();
+      fuses.reset();
+      glares.reset();
+      tide.reset();
+      impact.clear();
+      coach.reset();
       particles.clear();
       refreshDrafts();
       sound.crank(0);
       placeCamera(1, true);
     },
-    update(dt: number, input: InputState) {
-      time += dt;
-      device = input.device;
+    update(step: number, input: InputState) {
+      time += step;
+      // Held for a few hundredths of a second when a blow lands.
+      const dt = freeze > 0 ? step * 0.1 : step;
+      freeze = Math.max(0, freeze - step);
+      coach.device = input.device;
+      coach.update(step);
+      flashRest = Math.max(0, flashRest - dt);
+      shotRest = Math.max(0, shotRest - dt);
+      spottedFor = Math.max(0, spottedFor - dt);
+      chainLeft -= dt;
+      if (chainLeft <= 0) chain = 0;
       mercy = Math.max(0, mercy - dt);
       arrived = Math.max(0, arrived - dt);
       camYaw -= input.look.x;
@@ -486,16 +852,19 @@ function setup(kit: Kit): Game {
 
       crank(dt, input);
 
-      // What the hook would catch from here. A balloon in the way is taken first.
+      if (input.pressed('secondary')) flash();
+
+      // What the hook would catch from here. A thing in the air is taken first, even with a hand on the crank.
       const skip = camDistance + 0.6;
-      const free = cranking < 0 && player.mode !== 'zip' && player.mode !== 'mantle';
-      sighted = free ? balloons.inSight(camera.position, look, skip, GRAPPLE_RANGE) : null;
+      const loose = player.mode !== 'zip' && player.mode !== 'mantle';
+      const free = loose && !player.planted;
+      sighted = loose ? markInSight(skip) : null;
       hasTarget = free && player.aim(camera.position, look, skip, target);
       if (sighted && input.pressed('primary')) {
-        shoot(sighted);
+        if (shotRest <= 0) shoot(sighted);
         sighted = null;
         // The shot is spent on the balloon, not on a roof behind it.
-        player.update(dt, { move: input.move, look: input.look, device, held: (action) => input.held(action), pressed: (action) => action !== 'primary' && input.pressed(action) }, camYaw, camPitch, null, drafts);
+        player.update(dt, { move: input.move, look: input.look, device: input.device, held: (action) => input.held(action), pressed: (action) => action !== 'primary' && input.pressed(action) }, camYaw, camPitch, null, drafts);
       } else {
         player.update(dt, input, camYaw, camPitch, hasTarget ? target : null, drafts);
       }
@@ -523,35 +892,53 @@ function setup(kit: Kit): Game {
         releaseIn = gap;
         if (balloons.chasing < 3 + lit) balloons.release(player.position, 4.2 + lit * 0.6, balloonEvents);
       }
+      const speed = player.velocity.length();
+      balloons.fast = player.mode !== 'ground' && speed > 10;
       balloons.update(dt, world, chest, balloonEvents);
+      fuses.update(dt, world, chest, lit, camera, (index) => balloons.holding(index), (index) => crew.carrier(index), fuseEvents);
+      hunt(dt);
+      breathe(dt);
+      quarry.grounded = player.mode === 'ground';
+      quarry.diving = player.mode === 'glide' && speed > 13;
       quarry.dashing = player.dashTimer > 0;
       quarry.dropping = player.mode === 'air' && player.velocity.y < -5;
       quarry.arriving = arrived > 0 || player.mode === 'mantle';
-      crew.update(dt, world, quarry, camera.position, 1 + lit * 0.12, crewEvents);
+      crew.update(dt, world, quarry, camera.position, rules.temper * (1 + lit * 0.12), crewEvents);
 
       placeCamera(dt, false);
       animate(dt);
       teach();
 
-      // How far along the run is: a share for each district, and the way to the next place within it.
-      let toNext = Infinity;
-      if (lit === DISTRICTS.length) toNext = distanceTo(machines.lamp);
-      else for (const generator of machines.generators) if (!generator.running) toNext = Math.min(toNext, distanceTo(generator) * (1 - generator.charge * 0.6));
-      progress = Math.max(progress, Math.min(0.99, (lit + Math.max(0, 1 - toNext / 260) * 0.9) / (DISTRICTS.length + 1)));
+      // How far along the run is: a share for each fuse and each machine, and the way to the next thing within it.
+      let done = 0;
+      let next = 0;
+      for (let i = 0; i < DISTRICTS.length; i += 1) done += Math.min(i < lit ? 9 : i === lit ? 9 : 0, fuses.held(i)) + (i < lit ? 1.5 : 0);
+      if (lit === DISTRICTS.length) next = Math.max(0, 1 - distanceTo(machines.lamp) / 260) * 0.6 + machines.lamp.charge * 1.8;
+      else if (fuses.held(lit) >= fuses.needed(lit)) next = Math.max(0, 1 - distanceTo(machines.generators[lit]) / 260) * 0.3 + machines.generators[lit].charge * 1.1;
+      else {
+        let toNext = 260;
+        for (const fuse of fuses.all) if (fuse.district === lit && fuse.state !== 'held') toNext = Math.min(toNext, distanceTo(fuse.position));
+        next = Math.max(0, 1 - toNext / 260) * 0.7;
+      }
+      progress = Math.max(progress, Math.min(0.99, (done + next) / (fuses.all.length + DISTRICTS.length * 1.5 + 2.5)));
 
-      if (lit === DISTRICTS.length && distanceTo(machines.lamp) < 5.6 && Math.abs(player.position.y - machines.lamp.y) < 2.5) {
+      if (machines.lamp.charge >= 1) {
         progress = 1;
-        score += 1000 + Math.max(0, Math.round((420 - time) * 3)) + Math.round(health * 400);
+        crew.blast(lampHome, 30, crewEvents);
+        score += Math.round((1000 + Math.max(0, Math.round((480 - time) * 3)) + Math.round(health * 400)) * rules.worth);
         machines.setLamp('burning');
+        glares.dismiss();
+        impact.glow(spot.set(machines.lamp.x, machines.lamp.y + 5, machines.lamp.z), 0xffe0a0, 1600, 0.8);
+        impact.ring(spot, 0xffe0a0, 60, 1.8, 1);
         readouts(input);
-        finish(true, 'Dawn over Vesper', 'Three districts lit, and the Dawn Lamp burns on the clouds for the whole city to see.');
+        finish(true, 'Dawn over Vesper', bossDown ? 'Three districts lit, the Big Top brought down, and the Dawn Lamp burns on the clouds.' : 'Three districts lit, and the Dawn Lamp burns on the clouds for the whole city to see.');
         return;
       }
       readouts(input);
       if (player.position.y <= STREET) {
-        finish(false, 'Lost to the street', lit === 0 ? 'You fell between the towers before a district was lit. Grapple a roof edge before you drop too low.' : `You fell between the towers with ${lit} of ${DISTRICTS.length} districts lit.`);
+        finish(false, 'Lost to the street', lit === 0 ? 'You fell between the towers. Aim at a roof edge and use the hook before you drop too low.' : `You fell between the towers with ${lit} of ${DISTRICTS.length} districts lit.`);
       } else if (health <= 0) {
-        finish(false, 'The gas got you', lit === 0 ? 'Laughing too hard to stand, and the city is still dark. Keep moving: balloons gather when you stop.' : `Laughing too hard to stand, with ${lit} of ${DISTRICTS.length} districts lit.`);
+        finish(false, 'The gas got you', lit === 0 ? 'Laughing too hard to stand, and the city is still dark. Balloons gather when you stop: keep moving.' : `Laughing too hard to stand, with ${lit} of ${DISTRICTS.length} districts lit.`);
       }
     },
     idle(dt: number) {
@@ -562,9 +949,13 @@ function setup(kit: Kit): Game {
       player.dashTimer = 0;
       if (!over || won) player.mode = 'ground';
       cranking = -1;
+      winding = false;
+      gassed = 0;
       mercy = 0;
       balloons.update(dt, world, null, null);
       crew.update(dt, world, null, camera.position, 1, crewEvents);
+      fuses.update(dt, world, null, over ? lit : 0, camera, (index) => balloons.holding(index), (index) => crew.carrier(index), null);
+      glares.update(dt, world, null, over ? player.position : lampHome, 1, 1, camera.position, null);
       placeCamera(dt, false);
       animate(dt);
       clearOverlay(kit.hud.canvas);
@@ -576,7 +967,8 @@ function setup(kit: Kit): Game {
         health,
         stats: {
           runSpeed: RUN_SPEED, jumpSpeed: JUMP_SPEED, glideSpeed: GLIDE_SPEED, grappleRange: GRAPPLE_RANGE, dashRecharge: DASH_RECHARGE,
-          crankSeconds: CRANK_SECONDS, hitsToFall: Math.ceil(1 / BALLOON_HARM), districtsLit: lit, guardsDowned: downed, balloonsPopped: popped,
+          crankSeconds: rules.crank, hitsToFall: Math.ceil(1 / (BALLOON_HARM * rules.harm)), districtsLit: lit, guardsDowned: downed, balloonsPopped: popped,
+          spark: Math.round(spark * 100) / 100, flashRange: FLASH_RANGE, fusesHeld: fuses.all.filter((fuse) => fuse.state === 'held').length, gasLevel: Math.round(tide.level * 10) / 10, glaresDowned: ships, nearMisses: skims,
         },
       };
     },
@@ -592,8 +984,9 @@ function setup(kit: Kit): Game {
 export const gameDefinition: GameDefinition = {
   title: 'Vesper Blackout',
   tagline: 'Bring the lights back, roof by roof',
-  briefing: 'Doctor Giggle has cut the power to Vesper and strung laughing-gas balloons across the skyline. Glide and grapple over the rooftops, restart three generators, then reach the Dawn Lamp. Do not touch the balloons, and do not fall.',
+  briefing: 'Doctor Giggle has cut the power to Vesper and hung laughing-gas balloons over its roofs. Glide and grapple to each district\'s fuses, restart its generator, then light the Dawn Lamp. Do not touch the balloons, and do not fall.',
   theme: { accent: '#ffc268', ink: '#f1ece0', surface: '#0b1822' },
-  actions: { primary: 'Grapple', jump: 'Jump / Glide', dash: 'Dash', use: 'Crank' },
+  actions: { primary: 'Hook', secondary: 'Flash', jump: 'Jump', dash: 'Dash', use: 'Crank' },
+  options: [DIFFICULTY],
   setup,
 };

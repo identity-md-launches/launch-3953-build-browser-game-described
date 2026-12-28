@@ -4,7 +4,7 @@
 // output, so volume and pause just work.
 import type { Kit } from '../platform/kit/types';
 
-export type SoundName = 'jump' | 'land' | 'open' | 'fold' | 'dash' | 'fire' | 'refused' | 'arrive' | 'pop' | 'giggle' | 'loosed' | 'noticed' | 'throw' | 'burst' | 'hurt' | 'down' | 'power' | 'step' | 'ready' | 'win' | 'lose';
+export type SoundName = 'jump' | 'land' | 'open' | 'fold' | 'dash' | 'fire' | 'refused' | 'arrive' | 'pop' | 'giggle' | 'loosed' | 'noticed' | 'throw' | 'burst' | 'hurt' | 'down' | 'power' | 'step' | 'ready' | 'win' | 'lose' | 'skim' | 'flash' | 'clang' | 'beat' | 'spotted' | 'rocket' | 'boom' | 'fuse' | 'shot' | 'crash' | 'drop' | 'full' | 'cough';
 
 export interface SoundState {
   /** 0 to 1: how much of the city is lit. */
@@ -16,6 +16,8 @@ export interface SoundState {
   running: boolean;
   /** 0 to 1: how near trouble is. */
   danger: number;
+  /** 0 to 1: a stand at a generator, a Glare on the player, the Big Top. Brings the drums in. */
+  peak: number;
 }
 
 export interface Sound {
@@ -205,6 +207,13 @@ export function createSound(kit: Kit): Sound {
         if (tense && (place === 3 || place === 13)) tone('triangle', root * 1.5, root * 1.5, beatAt, 0.24, 0.1, 0.1, 0.01);
         if (place % 4 === 2 || (tense && place % 2 === 1)) hush('highpass', 6800, 6800, beatAt, 0.045, 0.018 + state.danger * 0.02, 0.1, 0.002);
         if (state.lit > 0.2 && (place === 4 || place === 12)) hush('bandpass', 1900, 1500, beatAt, 0.13, 0.05, 0.4, 0.002);
+        // The stand: toms and a climbing figure that only play while it lasts.
+        if (state.peak > 0.15) {
+          if (place % 4 === 0 || place === 7 || place === 11 || place === 14) tone('sine', place % 8 === 0 ? 96 : 128, 48, beatAt, 0.2, 0.2 * state.peak, 0.15, 0.003);
+          if (place % 4 === 0) hush('bandpass', 1700, 1200, beatAt, 0.1, 0.07 * state.peak, 0.3, 0.002);
+          const climb = semitone(CHORDS[chord][place % 3] + 12 + (place > 7 ? 12 : 0));
+          if (place % 2 === 0) tone('sawtooth', climb, climb, beatAt, 0.16, 0.026 * state.peak, 0.4, 0.008);
+        }
         // A muted horn line, more of it with each district.
         if (Math.random() < 0.05 + state.lit * 0.17 && place % 2 === 0) {
           const note = semitone(LEAD[(beat * 5 + chord * 3) % LEAD.length] - (state.lit > 0.5 ? 0 : 12));
@@ -279,6 +288,47 @@ export function createSound(kit: Kit): Sound {
         [24, 31, 36].forEach((n, i) => tone('triangle', semitone(n), semitone(n), now + 1.1 + i * 0.1, 2.2, 0.06, 1, 0.01));
       } else if (name === 'ready') {
         tone('sine', semitone(31), semitone(31), now, 0.16, 0.035, 0.4);
+      } else if (name === 'skim') {
+        hush('bandpass', 700, 3200, now, 0.22, 0.34, 0.25, 0.05, 2.2);
+        [19, 26].forEach((n, i) => tone('triangle', semitone(n + 12), semitone(n + 12), now + i * 0.06, 0.24, 0.07 * strength, 0.6, 0.004));
+      } else if (name === 'flash') {
+        hush('highpass', 900, 6400, now, 0.5, 0.6, 0.6, 0.003);
+        tone('sine', 1700, 120, now, 0.42, 0.3, 0.6, 0.002);
+        [24, 31, 38].forEach((n, i) => tone('triangle', semitone(n + 12), semitone(n + 12), now + i * 0.025, 0.7, 0.06, 1, 0.003));
+      } else if (name === 'clang') {
+        [410, 633, 1010, 1490].forEach((f, i) => tone('triangle', f, f * 0.985, now, 0.55 - i * 0.09, 0.15, 0.7, 0.001));
+        hush('bandpass', 2600, 1500, now, 0.1, 0.5, 0.3, 0.001);
+      } else if (name === 'beat') {
+        tone('sine', 105, 34, now, 0.5, 0.62, 0.4, 0.003);
+        hush('lowpass', 900, 120, now, 0.24, 0.5, 0.4, 0.002);
+      } else if (name === 'spotted') {
+        [0, 0.16, 0.32].forEach((wait) => { tone('square', 620, 640, now + wait, 0.11, 0.1, 0.5, 0.004); tone('square', 466, 470, now + wait, 0.11, 0.08, 0.5, 0.004); });
+      } else if (name === 'rocket') {
+        tone('sine', 620, 2300, now, 0.75, 0.1, 0.4, 0.03);
+        hush('bandpass', 900, 2600, now, 0.6, 0.24, 0.2, 0.02, 1.6);
+      } else if (name === 'boom') {
+        tone('sine', 150, 36, now, 0.45, 0.42 * strength, 0.3, 0.002);
+        hush('lowpass', 2600, 220, now, 0.5, 0.6 * strength, 0.5, 0.002);
+        for (let i = 0; i < 5; i += 1) hush('highpass', 4200, 6000, now + 0.12 + Math.random() * 0.5, 0.05, 0.12, 0.4, 0.001);
+      } else if (name === 'fuse') {
+        [12, 19, 24, 31].forEach((n, i) => tone('triangle', semitone(n + 12), semitone(n + 12), now + i * 0.07, 0.6, 0.11, 0.8, 0.004));
+        tone('sine', 98, 98, now, 0.5, 0.16, 0.3, 0.02);
+      } else if (name === 'shot') {
+        hush('highpass', 2400, 5200, now, 0.09, 0.26, 0.3, 0.002);
+        [880, 1320, 2210].forEach((f, i) => tone('triangle', f, f * 0.7, now + 0.06, 0.36 - i * 0.07, 0.12, 0.6, 0.001));
+        hush('highpass', 3600, 2400, now + 0.06, 0.45, 0.32, 0.5, 0.002);
+      } else if (name === 'crash') {
+        tone('sine', 120, 24, now, 1.4, 0.66, 0.5, 0.004);
+        hush('lowpass', 3200, 120, now, 1.5, 0.85, 0.7, 0.006);
+        hush('bandpass', 900, 300, now + 0.2, 1.1, 0.35, 0.6, 0.05);
+      } else if (name === 'drop') {
+        tone('sine', 1250, 560, now, 0.7, 0.08, 0.5, 0.02);
+        giggle(now + 0.25, 420, 0.03);
+      } else if (name === 'full') {
+        [24, 28, 31].forEach((n, i) => tone('sine', semitone(n + 12), semitone(n + 12), now + i * 0.05, 0.4, 0.06, 0.6, 0.004));
+      } else if (name === 'cough') {
+        hush('bandpass', 520, 260, now, 0.16, 0.42, 0.2, 0.01, 1.6);
+        hush('bandpass', 460, 220, now + 0.2, 0.18, 0.36, 0.2, 0.01, 1.6);
       } else if (name === 'win') {
         [0, 4, 7, 12, 16, 19, 24, 28].forEach((n, i) => tone('triangle', semitone(n + 12), semitone(n + 12), now + i * 0.13, 2.6, 0.11, 1, 0.02));
         [0, 7, 12, 16].forEach((n) => tone('sawtooth', semitone(n), semitone(n), now + 1.1, 3.6, 0.05, 1, 0.35));

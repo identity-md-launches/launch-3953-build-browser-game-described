@@ -9,6 +9,8 @@ import { balloonTexture, clothTextures, makeRng } from './textures';
 
 export const BALLOON_RADIUS = 1.25;
 const LOOSE = 8;
+/** Flying past inside this, from the centre, is a near miss. */
+const SKIM = 4.8;
 const TINTS = [0xffd23f, 0xff6f91, 0x5fe0b0];
 
 export interface Balloon {
@@ -23,11 +25,20 @@ export interface Balloon {
   age: number;
   speed: number;
   phase: number;
+  /** The fuse it holds up, or -1. */
+  fuse: number;
+  /** Let go of: it rises out of sight. */
+  freed: boolean;
+  /** The nearest a fast player has come to it on this pass. */
+  close: number;
+  rest: number;
 }
 
 export interface BalloonEvents {
   touched(balloon: Balloon): void;
   loosed(): void;
+  /** Flown past, fast, without touching it. near: 1 for a hair's breadth, 0 for the edge. */
+  skimmed(balloon: Balloon, near: number): void;
 }
 
 export class Balloons {
@@ -43,8 +54,10 @@ export class Balloons {
   private way = new THREE.Vector3();
   private up = new THREE.Vector3(0, 1, 0);
   private rand = makeRng(4711);
+  /** Set by the rules: the player is moving fast enough for a near miss to count. */
+  fast = false;
 
-  constructor(kit: Kit, scene: THREE.Scene, private plan: Plan, private particles: Particles) {
+  constructor(kit: Kit, scene: THREE.Scene, private plan: Plan, private particles: Particles, ties: THREE.Vector3[]) {
     const spots: Array<{ x: number; y: number; z: number; tie: THREE.Vector3 }> = [];
     const rand = makeRng(99);
     for (const tower of plan.towers) {
@@ -68,8 +81,18 @@ export class Balloons {
         }
       }
     }
-    this.tied = spots.length;
-    for (const spot of spots) this.all.push(this.make(spot.x, spot.y, spot.z, spot.tie, false));
+    // Not in the way of a fuse, or of its own balloons.
+    const clear = spots.filter((spot) => plan.fuses.every((fuse) => !fuse.hung || Math.hypot(spot.x - fuse.x, spot.z - fuse.z) > 8 || Math.abs(spot.y - fuse.y) > 10));
+    this.tied = clear.length + plan.fuses.filter((fuse) => fuse.hung).length * 2;
+    for (const spot of clear) this.all.push(this.make(spot.x, spot.y, spot.z, spot.tie, false));
+    plan.fuses.forEach((fuse, i) => {
+      if (!fuse.hung) return;
+      for (const side of [-1, 1]) {
+        const balloon = this.make(fuse.x + side * 1.7, fuse.y + 5.2 + side * 0.7, fuse.z + side * 0.5, ties[i], false);
+        balloon.fuse = i;
+        this.all.push(balloon);
+      }
+    });
     for (let i = 0; i < LOOSE; i += 1) this.all.push(this.make(0, -50, 0, new THREE.Vector3(0, -50, 0), true));
 
     const count = this.all.length;
@@ -85,7 +108,7 @@ export class Balloons {
   }
 
   private make(x: number, y: number, z: number, tie: THREE.Vector3, loose: boolean): Balloon {
-    return { position: new THREE.Vector3(x, y, z), home: new THREE.Vector3(x, y, z), tie, loose, live: !loose, grown: loose ? 0 : 1, back: 0, age: 0, speed: 0, phase: this.rand() * 9 };
+    return { position: new THREE.Vector3(x, y, z), home: new THREE.Vector3(x, y, z), tie, loose, live: !loose, grown: loose ? 0 : 1, back: 0, age: 0, speed: 0, phase: this.rand() * 9, fuse: -1, freed: false, close: 99, rest: 0 };
   }
 
   get chasing(): number {
@@ -107,16 +130,39 @@ export class Balloons {
       balloon.grown = balloon.loose ? 0 : 1;
       balloon.back = 0;
       balloon.position.copy(balloon.home);
+      balloon.freed = false;
+      balloon.close = 99;
+      balloon.rest = 0;
     }
   }
 
+  /** How many balloons still hold a fuse up. */
+  holding(fuse: number): number {
+    let n = 0;
+    for (const balloon of this.all) if (balloon.fuse === fuse && balloon.live && !balloon.freed) n += 1;
+    return n;
+  }
+
+  /** The fuse is gone: they float away. */
+  free(fuse: number): void {
+    for (const balloon of this.all) if (balloon.fuse === fuse) balloon.freed = true;
+  }
+
+  /** Pops every one near a place. Returns how many. */
+  popNear(at: THREE.Vector3, reach: number): number {
+    let n = 0;
+    for (const balloon of this.all) if (balloon.live && balloon.grown > 0.4 && balloon.position.distanceTo(at) < reach) { this.pop(balloon); n += 1; }
+    return n;
+  }
+
   /** Lets one go, out in the dark near the player. */
-  release(near: THREE.Vector3, speed: number, events: BalloonEvents): void {
+  release(near: THREE.Vector3, speed: number, events: BalloonEvents, from: THREE.Vector3 | null = null): void {
     for (let i = this.tied; i < this.all.length; i += 1) {
       const balloon = this.all[i];
       if (balloon.live) continue;
       const a = Math.random() * Math.PI * 2;
       balloon.position.set(near.x + Math.cos(a) * 30, near.y + 6 + Math.random() * 6, near.z + Math.sin(a) * 30);
+      if (from) balloon.position.set(from.x + Math.cos(a) * 3, from.y - 5, from.z + Math.sin(a) * 3);
       balloon.live = true;
       balloon.grown = 0;
       balloon.age = 0;
@@ -163,7 +209,7 @@ export class Balloons {
   update(dt: number, time: number, target: THREE.Vector3 | null, events: BalloonEvents | null): void {
     this.all.forEach((balloon, i) => {
       if (!balloon.live) {
-        if (!balloon.loose) {
+        if (!balloon.loose && balloon.fuse < 0) {
           balloon.back -= dt;
           if (balloon.back <= 0 && (!target || balloon.home.distanceTo(target) > 45)) { balloon.live = true; balloon.grown = 0; balloon.position.copy(balloon.home); }
         }
@@ -174,7 +220,10 @@ export class Balloons {
         return;
       }
       balloon.grown = Math.min(1, balloon.grown + dt * 1.4);
-      if (balloon.loose) {
+      if (balloon.freed) {
+        balloon.position.y += dt * 7;
+        if (balloon.position.y > balloon.home.y + 70) balloon.live = false;
+      } else if (balloon.loose) {
         balloon.age += dt;
         if (target) {
           this.way.copy(target).sub(balloon.position);
@@ -204,7 +253,7 @@ export class Balloons {
       this.knots.setMatrixAt(i, this.matrix);
       // The string: to its knot on the roof, or hanging loose.
       this.at.set(x, y - 1.9 * balloon.grown, z);
-      if (balloon.loose) this.way.set(x + Math.sin(time * 1.4 + balloon.phase) * 0.5, y - 5, z + Math.cos(time * 1.2) * 0.5); else this.way.copy(balloon.tie);
+      if (balloon.loose || balloon.freed) this.way.set(x + Math.sin(time * 1.4 + balloon.phase) * 0.5, y - 5, z + Math.cos(time * 1.2) * 0.5); else this.way.copy(balloon.tie);
       this.way.sub(this.at);
       const length = Math.max(0.1, this.way.length());
       this.turn.setFromUnitVectors(this.up, this.way.divideScalar(length));
@@ -212,6 +261,14 @@ export class Balloons {
       this.strings.setMatrixAt(i, this.matrix);
 
       if (target && events && balloon.grown > 0.6) {
+        balloon.rest = Math.max(0, balloon.rest - dt);
+        const past = balloon.position.distanceTo(target);
+        if (!this.fast) balloon.close = 99;
+        else if (past < SKIM && past < balloon.close) balloon.close = past;
+        else if (balloon.close < SKIM && past > balloon.close + 0.8) {
+          if (balloon.rest <= 0) { balloon.rest = 6; events.skimmed(balloon, Math.max(0, Math.min(1, (SKIM - balloon.close) / (SKIM - 1.9)))); }
+          balloon.close = 99;
+        }
         const dy = Math.max(0, Math.abs(y - target.y) - 0.6);
         if (Math.hypot(x - target.x, dy, z - target.z) < BALLOON_RADIUS + 0.35) { this.pop(balloon); events.touched(balloon); }
       }

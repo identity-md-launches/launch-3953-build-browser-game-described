@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import type { HudLayout } from '../platform/kit/types';
 import { hudRoom } from './hudroom';
+import type { Word } from './impact';
 
 export interface Marker { x: number; y: number; z: number; color: string; urgent?: boolean; /** Only on the compass, not in the view. */ quiet?: boolean }
 
@@ -20,8 +21,20 @@ export interface OverlayState {
   health: number;
   /** 1 right after a hit, falling to 0. */
   hurt: number;
+  /** Where the last blow came from. */
+  hurtX: number;
+  hurtZ: number;
   /** Where the grapple would bite, or null. pop: it is a balloon. */
   hook: { x: number; y: number; z: number; pop: boolean } | null;
+  /** 0 to 1: how nearly a Glare has the player, and whether one does. */
+  lock: number;
+  locked: boolean;
+  /** Words rising from where something just happened. */
+  words: Word[];
+  /** 0 to 1: standing in the gas. */
+  gassed: number;
+  /** 1 as a flash goes off, falling to 0. */
+  flash: number;
   /** 0 to 1: how near the street is under a falling player. */
   street: number;
   /** What to do about it. */
@@ -35,6 +48,7 @@ export interface OverlayState {
 const view = new THREE.Vector3();
 const forward = new THREE.Vector3();
 const FONT = '600 12px system-ui, -apple-system, Segoe UI, sans-serif';
+const STRONG = '700 17px system-ui, -apple-system, Segoe UI, sans-serif';
 const placed: number[] = [];
 
 export function clearOverlay(canvas: HTMLCanvasElement): void {
@@ -63,6 +77,18 @@ export function drawOverlay(canvas: HTMLCanvasElement, layout: HudLayout, state:
     edge.addColorStop(0, 'rgba(190, 30, 20, 0)');
     edge.addColorStop(1, `rgba(190, 30, 20, ${red.toFixed(3)})`);
     ctx.fillStyle = edge;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  if (state.gassed > 0.01) {
+    const edge = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.15, w / 2, h / 2, Math.hypot(w, h) * 0.55);
+    edge.addColorStop(0, 'rgba(70, 170, 90, 0)');
+    edge.addColorStop(1, `rgba(60, 150, 80, ${(state.gassed * 0.6).toFixed(3)})`);
+    ctx.fillStyle = edge;
+    ctx.fillRect(0, 0, w, h);
+  }
+  if (state.flash > 0.01 && !state.reducedMotion) {
+    ctx.fillStyle = `rgba(214, 240, 255, ${(state.flash * state.flash * 0.14).toFixed(3)})`;
     ctx.fillRect(0, 0, w, h);
   }
 
@@ -275,12 +301,63 @@ export function drawOverlay(canvas: HTMLCanvasElement, layout: HudLayout, state:
     }
   }
 
+  // How nearly a Glare has the player: a ring that closes round the crosshair, and breaks open when it lets go.
+  const midX = w / 2;
+  const midY = h / 2;
+  if (state.lock > 0.03) {
+    const size = 30;
+    ctx.lineCap = 'butt';
+    for (const under of [true, false]) {
+      ctx.lineWidth = under ? 6 : 3;
+      ctx.strokeStyle = under ? 'rgba(6, 12, 20, 0.55)' : state.locked ? 'rgba(255, 138, 120, 1)' : 'rgba(255, 232, 170, 0.95)';
+      ctx.beginPath();
+      for (const side of [-1, 1]) {
+        const middle = side < 0 ? Math.PI : 0;
+        const half = (Math.PI / 2) * state.lock;
+        ctx.moveTo(midX + Math.cos(middle - half) * size, midY + Math.sin(middle - half) * size);
+        ctx.arc(midX, midY, size, middle - half, middle + half);
+      }
+      ctx.stroke();
+    }
+  }
+  // Which way the last blow came from.
+  if (state.hurt > 0.05) {
+    const from = Math.atan2(state.hurtX - state.playerX, -(state.hurtZ - state.playerZ)) - heading - Math.PI / 2;
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = `rgba(255, 96, 78, ${Math.min(1, state.hurt * 1.3).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(midX, midY, Math.min(w, h) * 0.17, from - 0.3, from + 0.3);
+    ctx.stroke();
+  }
+  // Words rising from where it happened.
+  ctx.font = STRONG;
+  for (const word of state.words) {
+    view.set(word.x, word.y, word.z).applyMatrix4(camera.matrixWorldInverse);
+    const depth = -view.z;
+    if (depth < 0.5) continue;
+    const half = ctx.measureText(word.text).width / 2 + 4;
+    const across = view.x / (depth * tanHalf * camera.aspect);
+    if (Math.abs(across) > 1.1) continue;
+    const sx = Math.max(fieldLeft + half + 8, Math.min(fieldRight - half - 8, w / 2 + across * (w / 2)));
+    const sy = Math.max(fieldTop + 44, Math.min(fieldBottom - (phone ? 16 : 130), h / 2 - (view.y / (depth * tanHalf)) * (h / 2)));
+    ctx.globalAlpha = Math.min(1, word.age * 12) * Math.min(1, (1.3 - word.age) * 3);
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(6, 12, 20, 0.75)';
+    ctx.strokeText(word.text, sx, sy);
+    ctx.fillStyle = word.tone === 'good' ? '#ffdf9a' : '#ffb0a0';
+    ctx.fillText(word.text, sx, sy);
+  }
+  ctx.globalAlpha = 1;
+  ctx.font = FONT;
+
   // Too low: say so, and say what to do.
   if (state.street > 0.02) {
     const blink = state.reducedMotion ? 1 : 0.75 + 0.25 * Math.sin(state.time * 14);
     const x = phone ? (fieldLeft + fieldRight) / 2 : w / 2;
     const y = Math.min(fieldBottom - 24, phone ? (fieldTop + fieldBottom) / 2 + 54 : h * 0.64);
-    ctx.font = '700 17px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.font = STRONG;
     const half = ctx.measureText(state.streetWords).width / 2 + 14;
     ctx.globalAlpha = Math.min(1, state.street * 2) * blink;
     ctx.fillStyle = 'rgba(120, 22, 16, 0.92)';

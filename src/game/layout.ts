@@ -29,7 +29,12 @@ export interface Tower {
   style: number;
   seed: number;
   props: Prop[];
+  /** The fuse a drummer keeps here, or -1. */
+  fuse: number;
 }
+
+/** Where a fuse is: hanging in the air, or on the roof of the tower whose drummer has it. */
+export interface FuseSpot { district: number; hung: boolean; x: number; y: number; z: number }
 
 export interface Hit { distance: number; box: Box; nx: number; ny: number; nz: number }
 
@@ -39,6 +44,7 @@ export interface Plan {
   generators: Tower[];
   lamp: Tower;
   vents: Tower[];
+  fuses: FuseSpot[];
   /** The boxes near a place. */
   near(x: number, z: number): Box[];
   /** The first box a ray meets, or null. Props are skipped unless asked for. */
@@ -51,6 +57,22 @@ export interface Plan {
 
 const GENERATOR_LOTS: Array<[number, number]> = [[0, 3], [6, 7], [0, 11]];
 const VENT_LOTS: Array<[number, number]> = [[2, 2], [2, 5], [4, 6], [4, 9], [2, 10], [2, 13]];
+
+// In each district, the way to its generator: over a gap, up a vent's steam, through a drummer.
+interface FuseLot { district: number; hung: boolean; col: number; row: number }
+const FUSE_LOTS: FuseLot[] = [
+  { district: 0, hung: true, col: 3, row: 1.5 },
+  { district: 0, hung: false, col: 5, row: 3 },
+  { district: 0, hung: true, col: 2, row: 3.5 },
+  { district: 1, hung: true, col: 2, row: 5 },
+  { district: 1, hung: false, col: 3, row: 8 },
+  { district: 1, hung: true, col: 4.5, row: 7 },
+  { district: 1, hung: false, col: 5, row: 5 },
+  { district: 2, hung: false, col: 5, row: 10 },
+  { district: 2, hung: true, col: 4.5, row: 12 },
+  { district: 2, hung: false, col: 2, row: 12 },
+  { district: 2, hung: true, col: 2, row: 10 },
+];
 
 const PROP_SIZE: Record<PropKind, { w: number; d: number; h: number }> = {
   tank: { w: 3.4, d: 3.4, h: 6.4 },
@@ -94,8 +116,10 @@ export function makePlan(seed: number): Plan {
       if (kind === 'generator') top = [26, 36, 47][district];
       if (kind === 'lamp') top = 62;
       if (kind === 'vent') top = low + 6;
+      const fuse = FUSE_LOTS.findIndex((lot) => !lot.hung && lot.col === col && lot.row === row);
+      if (fuse >= 0) top = [25, 36, 45][district];
       top = Math.round(top * 2) / 2;
-      const stepped = kind === 'plain' && rand() < 0.42;
+      const stepped = kind === 'plain' && rand() < 0.42 && fuse < 0;
       const box = { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 };
       const inset = stepped ? 3.4 : 0;
       const tower: Tower = {
@@ -105,6 +129,7 @@ export function makePlan(seed: number): Plan {
         style: rand() < 0.5 ? 0 : 1,
         seed: Math.floor(rand() * 1e6),
         props: [],
+        fuse,
       };
       const boxes: Box[] = [{ x0: tower.x0, x1: tower.x1, z0: tower.z0, z1: tower.z1, y0: 0, y1: top, prop: false }];
       if (tower.shoulder) boxes.push({ x0: box.x0, x1: box.x1, z0: box.z0, z1: box.z1, y0: 0, y1: tower.shoulder.top, prop: false });
@@ -200,7 +225,18 @@ export function makePlan(seed: number): Plan {
   };
 
   const only = (kind: TowerKind): Tower[] => towers.filter((tower) => tower.kind === kind);
-  return { towers, start: only('start')[0], generators: only('generator'), lamp: only('lamp')[0], vents: only('vent'), near, ray, clear, floor };
+  const at = (col: number, row: number): Tower => towers[row * COLS + col];
+  const fuses: FuseSpot[] = FUSE_LOTS.map((lot): FuseSpot => {
+    if (Number.isInteger(lot.col) && Number.isInteger(lot.row)) {
+      const tower = at(lot.col, lot.row);
+      return { district: lot.district, hung: lot.hung, x: tower.x, y: tower.top + (lot.hung ? 13 : 3), z: tower.z };
+    }
+    // Over the gap between two towers, a little above the lower roof.
+    const near0 = at(Math.floor(lot.col), Math.floor(lot.row));
+    const near1 = at(Math.ceil(lot.col), Math.ceil(lot.row));
+    return { district: lot.district, hung: true, x: (near0.x + near1.x) / 2, y: Math.max(27, Math.min(near0.top, near1.top) + 5), z: (near0.z + near1.z) / 2 };
+  });
+  return { towers, fuses, start: only('start')[0], generators: only('generator'), lamp: only('lamp')[0], vents: only('vent'), near, ray, clear, floor };
 }
 
 /** Pushes a standing body out of the walls it has walked into. Returns true if it touched one; steps up low ones. */

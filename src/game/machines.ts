@@ -12,12 +12,17 @@ export interface Generator {
   running: boolean;
   /** 0 to 1: how far the crank has brought it. */
   charge: number;
+  /** The one to restart next: its beam and lamp burn, the others wait. */
+  wanted: boolean;
+  /** 0 to 1: how much of its beam shows. It thins out as the player comes close. */
+  beam: number;
   update(dt: number, time: number, particles: Particles): void;
 }
 
 export interface Machines {
   generators: Generator[];
-  lamp: { x: number; y: number; z: number };
+  /** charge: 0 to 1, how far it has been wound. */
+  lamp: { x: number; y: number; z: number; charge: number };
   /** Off, ready (all districts lit) or burning (the run is won). */
   setLamp(state: 'off' | 'ready' | 'burning'): void;
   reset(): void;
@@ -82,7 +87,7 @@ export function buildMachines(kit: Kit, scene: THREE.Scene, plan: Plan): Machine
     scene.add(group);
     let spin = 0;
     const generator: Generator = {
-      x: tower.x, y: tower.top, z: tower.z, running: false, charge: 0,
+      x: tower.x, y: tower.top, z: tower.z, running: false, charge: 0, wanted: false, beam: 1,
       update(dt, time, particles) {
         const want = generator.running ? 9 : generator.charge * 7;
         spin += (want - spin) * Math.min(1, dt * 2.5);
@@ -90,9 +95,9 @@ export function buildMachines(kit: Kit, scene: THREE.Scene, plan: Plan): Machine
         base.position.x = kit.reducedMotion ? 0 : Math.sin(time * 47) * 0.012 * spin * 0.2;
         const beat = kit.reducedMotion ? 0.7 : 0.55 + 0.45 * Math.sin(time * 3.2);
         lampMaterial.emissive.copy(generator.running ? gold : amber);
-        lampMaterial.emissiveIntensity = generator.running ? 3.4 : 1 + beat * 1.8 + generator.charge * 2;
+        lampMaterial.emissiveIntensity = generator.running ? 3.4 : generator.wanted ? 1 + beat * 1.8 + generator.charge * 2 : 0.35;
         shaft.material.color.copy(generator.running ? gold : amber);
-        shaft.material.opacity = generator.running ? 0.2 : 0.2 + beat * 0.2;
+        shaft.material.opacity = generator.beam * (generator.running ? 0.2 : generator.wanted ? 0.2 + beat * 0.2 : 0.05);
         if (generator.running && Math.random() < dt * 14) {
           particles.emit({ x: tower.x + 1.4, y: tower.top + 4.6, z: tower.z - 0.7, vx: (Math.random() - 0.5) * 0.7, vy: 2.4, vz: (Math.random() - 0.5) * 0.7, life: 1.7, size: 0.9, r: 0.16, g: 0.15, b: 0.14, lift: 0.4 });
         }
@@ -148,20 +153,23 @@ export function buildMachines(kit: Kit, scene: THREE.Scene, plan: Plan): Machine
   let state: 'off' | 'ready' | 'burning' = 'off';
   let power = 0;
 
+  const lamp = { x: tower.x, y: tower.top, z: tower.z, charge: 0 };
   return {
     generators,
-    lamp: { x: tower.x, y: tower.top, z: tower.z },
+    lamp,
     setLamp(next) { state = next; },
     reset() {
       state = 'off';
       power = 0;
-      for (const generator of generators) { generator.running = false; generator.charge = 0; }
+      lamp.charge = 0;
+      for (const generator of generators) { generator.running = false; generator.charge = 0; generator.wanted = false; }
     },
     update(dt, time, focus, particles) {
       let closest = Infinity;
       for (const generator of generators) {
-        generator.update(dt, time, particles);
         const d = Math.hypot(generator.x - focus.x, generator.z - focus.z);
+        generator.beam = Math.max(0.2, Math.min(1, (d - 8) / 40));
+        generator.update(dt, time, particles);
         if (d < closest) {
           closest = d;
           near.position.set(generator.x - 0.7, generator.y + 5.4, generator.z + 3.4);
@@ -172,13 +180,16 @@ export function buildMachines(kit: Kit, scene: THREE.Scene, plan: Plan): Machine
       if (Math.hypot(tower.x - focus.x, tower.z - focus.z) < closest) {
         near.position.set(tower.x, tower.top + 6.5, tower.z + 4);
         near.color.copy(gold);
-        near.intensity = 20 + power * 120;
+        near.intensity = 20 + power * 70;
       }
-      const want = state === 'burning' ? 1 : state === 'ready' ? 0.22 : 0;
+      const want = state === 'burning' ? 1 : state === 'ready' ? 0.2 + lamp.charge * 0.2 : 0;
       power += (want - power) * Math.min(1, dt * (state === 'burning' ? 1.6 : 1));
       ray.material.opacity = power * 0.4;
-      lensMaterial.emissiveIntensity = 0.05 + power * 5;
-      markMaterial.opacity = Math.max(0, power - 0.22) * 1.25;
+      lensMaterial.emissiveIntensity = 0.05 + power * (state === 'burning' ? 4 : 3);
+      // It turns up from the roof to the sky as it is wound.
+      drumMesh.rotation.x = 0.55 + (1 - lamp.charge) * 0.5;
+      drumMesh.rotation.y = kit.reducedMotion ? 0 : Math.sin(time * 9) * 0.012 * lamp.charge;
+      markMaterial.opacity = state === 'burning' ? Math.max(0, power - 0.4) * 1.6 : 0;
       mark.lookAt(focus.x, focus.y, focus.z);
       ringMaterial.opacity = state === 'off' ? 0 : 0.35 + (kit.reducedMotion ? 0 : 0.15 * Math.sin(time * 3));
     },

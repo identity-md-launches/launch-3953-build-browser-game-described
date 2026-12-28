@@ -19,6 +19,10 @@ export interface HeroState {
   dive: number;
   dash: number;
   fallen: boolean;
+  /** 1 as a flash goes off, falling to 0: the lamp held high. */
+  flash: number;
+  /** 1 right after a hard landing or a blow, falling to 0. */
+  crouch: number;
 }
 
 export interface Hero {
@@ -212,7 +216,8 @@ export function buildHero(kit: Kit): Hero {
       lean = mix(lean, wantLean, soft);
       roll = mix(roll, state.bank, soft);
       hips.rotation.set(lean, 0, 0);
-      hips.position.y = state.fallen ? mix(hips.position.y, 0.25, soft) : 0.92 + Math.abs(swing) * 0.05 + (gliding ? 0.25 : 0) + (state.pose === 'ground' && state.run < 0.1 ? Math.sin(time * 2) * 0.012 : 0);
+      hips.position.y = state.fallen ? mix(hips.position.y, 0.25, soft) : 0.92 + Math.abs(swing) * 0.05 + (gliding ? 0.25 : 0) + (state.pose === 'ground' && state.run < 0.1 ? Math.sin(time * 2) * 0.012 : 0) - state.crouch * 0.3;
+      lens.emissiveIntensity = 1.5 + state.flash * 9;
       group.rotation.z = gliding ? -roll * 0.75 : -roll * 0.12;
       head.rotation.x = mix(head.rotation.x, gliding ? -0.85 : -lean * 0.6, quick);
       torso.rotation.y = mix(torso.rotation.y, state.pose === 'ground' ? swing * 0.16 : 0, quick);
@@ -222,7 +227,12 @@ export function buildHero(kit: Kit): Hero {
         limbs.top.rotation.z = mix(limbs.top.rotation.z, z, quick);
         limbs.low.rotation.x = mix(limbs.low.rotation.x, bend, quick);
       };
-      if (gliding) {
+      if (state.flash > 0.15 && !gliding) {
+        set(rightArm, -3.0, -0.15, -0.05);
+        set(leftArm, 0.6, 0.6, -0.5);
+        set(leftLeg, -0.35, 0.16, 0.3);
+        set(rightLeg, 0.3, -0.16, 0.2);
+      } else if (gliding) {
         set(leftArm, -2.5, 0.75, -0.25);
         set(rightArm, -2.5, -0.75, -0.25);
         set(leftLeg, 0.12 + Math.sin(time * 3) * 0.05, 0.05, 0.15);

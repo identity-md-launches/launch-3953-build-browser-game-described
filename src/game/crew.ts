@@ -1,4 +1,4 @@
-// Doctor Giggle's crew: fairground hands in brass breathing masks who walk the
+// The Joker's crew: fairground hands in brass breathing masks who walk the
 // roofs with torches. In the light of a torch the player is noticed, then
 // shouted at, then pelted with gas cans, and hit with the torch up close. A
 // dash, a drop from above, a fast glide or an arriving grapple puts one down.
@@ -53,9 +53,12 @@ interface Wave { mesh: THREE.Mesh; material: THREE.MeshBasicMaterial; live: bool
 
 interface Can { mesh: THREE.Mesh; velocity: THREE.Vector3; live: boolean; age: number }
 
+/** What a guard hit the player with. */
+export type Blow = 'torch' | 'drum' | 'can';
+
 export interface CrewEvents {
-  /** A blow landed. from is where it came from. */
-  hurt(amount: number, from: THREE.Vector3): void;
+  /** A blow landed. from is where it came from, cause what it was. */
+  hurt(amount: number, from: THREE.Vector3, cause: Blow): void;
   noticed(at: THREE.Vector3): void;
   threw(): void;
   burst(at: THREE.Vector3): void;
@@ -523,7 +526,7 @@ export class Crew {
       } else if (hand.mood === 'swing' && quarry) {
         this.face(hand, Math.atan2(quarry.position.x - hand.position.x, quarry.position.z - hand.position.z), dt * 5);
         armUp = hand.clock < 0.4 ? hand.clock / 0.4 : Math.max(-0.6, 1 - (hand.clock - 0.4) * 9);
-        if (hand.clock > 0.48 && !hand.struck) { hand.struck = true; if (near < 2.5) events.hurt(0.15, hand.position); }
+        if (hand.clock > 0.48 && !hand.struck) { hand.struck = true; if (near < 2.5) events.hurt(0.15, hand.position, 'torch'); }
         if (hand.clock > 0.85) { hand.mood = 'chase'; hand.clock = 0; hand.rest = 0.7 / temper; }
       } else if (!quarry) {
         hand.mood = 'patrol';
@@ -559,7 +562,7 @@ export class Crew {
         this.particles.emit({ x: at.x + Math.cos(a) * wave.radius, y: wave.y + 0.15, z: at.z + Math.sin(a) * wave.radius, vx: Math.cos(a) * 3, vy: 1.5, vz: Math.sin(a) * 3, life: 0.5, size: 0.5, r: 0.7, g: 0.36, b: 0.2, drag: 2 });
       }
       if (!quarry || wave.struck || !quarry.grounded || Math.abs(quarry.position.y - wave.y) > 0.8) continue;
-      if (Math.abs(Math.hypot(quarry.position.x - at.x, quarry.position.z - at.z) - wave.radius) < 0.75) { wave.struck = true; events.hurt(0.16, at); }
+      if (Math.abs(Math.hypot(quarry.position.x - at.x, quarry.position.z - at.z) - wave.radius) < 0.75) { wave.struck = true; events.hurt(0.16, at, 'drum'); }
     }
 
     // The nearest torches are real lights.
@@ -590,7 +593,7 @@ export class Crew {
       if (quarry) {
         this.chest.set(quarry.position.x, quarry.position.y + 0.9, quarry.position.z);
         if (this.chest.distanceTo(p) < 1) hit = true;
-        if (hit && this.chest.distanceTo(p) < 2.3) events.hurt(0.1, p);
+        if (hit && this.chest.distanceTo(p) < 2.3) events.hurt(0.1, p, 'can');
       }
       if (!hit) continue;
       can.live = false;

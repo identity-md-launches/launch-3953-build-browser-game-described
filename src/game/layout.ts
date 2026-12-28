@@ -1,4 +1,4 @@
-// The plan of Vesper: where every tower stands, how high it is, and the plain
+// The plan of Gotham: where every tower stands, how high it is, and the plain
 // boxes the player, the crew and the grapple line are tested against. No
 // drawing here; city.ts builds what this describes.
 import * as THREE from 'three';

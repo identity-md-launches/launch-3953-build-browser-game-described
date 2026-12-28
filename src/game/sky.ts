@@ -1,4 +1,4 @@
-// The night over Vesper: the dome with its moon, stars and slow cloud, the
+// The night over Gotham: the dome with its moon, stars and slow cloud, the
 // light that comes from it, the mist lying in the streets, and the small sky
 // every surface reflects.
 import * as THREE from 'three';
@@ -114,8 +114,15 @@ export function buildSky(kit: Kit, scene: THREE.Scene): Sky {
   scene.add(hemisphere);
   const moon = new THREE.DirectionalLight(0xbcd2f2, 2.1);
   moon.castShadow = true;
-  const detail = kit.quality === 'high' ? 2048 : 1024;
-  moon.shadow.mapSize.set(detail, detail);
+  // The shadow map follows the quality tier, also when it is changed in Settings mid-visit.
+  const detailFor = (): number => (kit.quality === 'high' ? 2048 : 1024);
+  moon.shadow.mapSize.set(detailFor(), detailFor());
+  const fitShadow = () => {
+    const detail = detailFor();
+    if (moon.shadow.mapSize.x === detail) return;
+    moon.shadow.mapSize.set(detail, detail);
+    if (moon.shadow.map) { moon.shadow.map.dispose(); moon.shadow.map = null; }
+  };
   const reach = 62;
   moon.shadow.camera.left = -reach;
   moon.shadow.camera.right = reach;
@@ -148,6 +155,7 @@ export function buildSky(kit: Kit, scene: THREE.Scene): Sky {
 
   return {
     update(dt, time, focus, camera, warm, air) {
+      fitShadow();
       uniforms.uRain.value = air.rain;
       uniforms.uBolt.value = air.bolt;
       uniforms.uDawn.value = air.dawn;

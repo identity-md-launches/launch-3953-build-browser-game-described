@@ -1,10 +1,12 @@
-// Wren, courier for the Vesper grid: flying cap, round goggles, teal jacket, a
-// long marigold scarf, a brass line-reel on the hip and a kite wing that folds
-// into a pack. Everything is jointed, so the body answers what the player does.
+// Batman, in this game's own build: a slate-grey suit, black cowl with two
+// pointed ears and pale eye slits, a gold belt with a line-reel on the hip, a
+// bat emblem on the chest, a cape that trails behind and a ribbed glider wing
+// with a scalloped edge that folds into the back. Everything is jointed, so the
+// body answers what the player does.
 import * as THREE from 'three';
 import type { Kit } from '../platform/kit/types';
 import { Pieces } from './geo';
-import { clothTextures, sailTexture } from './textures';
+import { batOutline, clothTextures, sailTexture } from './textures';
 
 export type Pose = 'ground' | 'air' | 'glide' | 'zip' | 'crank';
 
@@ -35,11 +37,15 @@ export interface Hero {
   update(dt: number, time: number, state: HeroState): void;
 }
 
-const TEAL = 0x2b8c8a;
-const DEEP = 0x20414f;
-const LEATHER = 0x7a4a2e;
+/** The suit: slate grey. */
+const TEAL = 0x5a606c;
+/** Trunks, back plate and legs: darker. */
+const DEEP = 0x2c3039;
+/** Cowl, gloves and boots: near black. */
+const LEATHER = 0x16181e;
 const SKIN = 0xd9a27c;
-const BRASS = 0xd7a24a;
+/** The belt and its buckles. */
+const BRASS = 0xd6a835;
 
 const SCARF = 9;
 
@@ -47,8 +53,8 @@ export function buildHero(kit: Kit): Hero {
   const cloth = clothTextures(kit, 21);
   const material = new THREE.MeshStandardMaterial({ map: cloth.map, bumpMap: cloth.bump, bumpScale: 0.7, roughness: 0.74, metalness: 0.05, vertexColors: true });
   const shiny = new THREE.MeshStandardMaterial({ map: cloth.map, bumpMap: cloth.bump, bumpScale: 0.15, roughness: 0.28, metalness: 0.75, vertexColors: true });
-  const lens = new THREE.MeshStandardMaterial({ color: 0xffb454, bumpMap: cloth.bump, bumpScale: 0.05, roughness: 0.1, emissive: 0xffa43c, emissiveIntensity: 1.5 });
-  const sail = new THREE.MeshStandardMaterial({ map: sailTexture(kit), bumpMap: cloth.bump, bumpScale: 0.6, roughness: 0.66, side: THREE.DoubleSide, emissive: 0x50281c, emissiveIntensity: 0.55 });
+  const lens = new THREE.MeshStandardMaterial({ color: 0xe8f0ff, bumpMap: cloth.bump, bumpScale: 0.05, roughness: 0.1, emissive: 0xd8e6ff, emissiveIntensity: 1.5 });
+  const sail = new THREE.MeshStandardMaterial({ map: sailTexture(kit), bumpMap: cloth.bump, bumpScale: 0.6, roughness: 0.58, metalness: 0.1, side: THREE.DoubleSide, emissive: 0x141a2a, emissiveIntensity: 0.5 });
   const solid = (geometry: THREE.BufferGeometry, look: THREE.Material = material): THREE.Mesh => {
     const mesh = new THREE.Mesh(geometry, look);
     mesh.castShadow = true;
@@ -68,9 +74,6 @@ export function buildHero(kit: Kit): Hero {
     .add(new THREE.CapsuleGeometry(0.2, 0.34, 6, 14), TEAL, { y: 0.32, sx: 1.12, sz: 0.82 })
     .add(new THREE.CylinderGeometry(0.21, 0.27, 0.22, 14), TEAL, { y: 0.02, sz: 0.85 })
     .add(new THREE.TorusGeometry(0.215, 0.032, 6, 18), LEATHER, { y: 0.1, rx: Math.PI / 2, sy: 0.85 })
-    .add(new THREE.BoxGeometry(0.05, 0.42, 0.03), 0xf0d9a8, { y: 0.34, z: 0.168 })
-    .add(new THREE.BoxGeometry(0.075, 0.5, 0.36), LEATHER, { x: 0.13, y: 0.34, rz: 0.1, sx: 0.6 })
-    .add(new THREE.BoxGeometry(0.075, 0.5, 0.36), LEATHER, { x: -0.13, y: 0.34, rz: -0.1, sx: 0.6 })
     .add(new THREE.BoxGeometry(0.34, 0.42, 0.16), DEEP, { y: 0.34, z: -0.22 })
     .build()));
   torso.add(solid(new Pieces()
@@ -79,27 +82,29 @@ export function buildHero(kit: Kit): Hero {
     .add(new THREE.CylinderGeometry(0.1, 0.1, 0.08, 16), BRASS, { x: 0.27, y: 0.02, rz: Math.PI / 2 })
     .add(new THREE.SphereGeometry(0.035, 8, 6), BRASS, { y: 0.1, z: 0.21 })
     .build(), shiny));
+  // The emblem on the chest, cut from the same outline the signal throws on the clouds.
+  const shape = new THREE.Shape();
+  batOutline().forEach(([x, y], i) => { if (i === 0) shape.moveTo(x, -y); else shape.lineTo(x, -y); });
+  torso.add(solid(new Pieces()
+    .add(new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: false, curveSegments: 2 }), 0x0c0d10, { y: 0.42, z: 0.172, sx: 0.3, sy: 0.3, sz: 0.4 })
+    .build()));
 
   const head = new THREE.Group();
   head.position.y = 0.72;
   torso.add(head);
   head.add(solid(new Pieces()
     .add(new THREE.SphereGeometry(0.155, 18, 14), SKIN, { y: 0.03, sy: 1.1 })
-    .add(new THREE.SphereGeometry(0.175, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), LEATHER, { y: 0.06, z: -0.012 })
-    .add(new THREE.SphereGeometry(0.06, 10, 8), LEATHER, { x: 0.155, y: -0.01, sx: 0.6, sy: 1.5 })
-    .add(new THREE.SphereGeometry(0.06, 10, 8), LEATHER, { x: -0.155, y: -0.01, sx: 0.6, sy: 1.5 })
-    .add(new THREE.SphereGeometry(0.03, 8, 6), 0xc98a66, { y: 0.0, z: 0.16 })
-    .add(new THREE.CylinderGeometry(0.07, 0.09, 0.12, 10), SKIN, { y: -0.14 })
-    .add(new THREE.TorusGeometry(0.13, 0.065, 8, 16), 0xf0a53a, { y: -0.17, rx: Math.PI / 2 })
+    .add(new THREE.SphereGeometry(0.172, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), LEATHER, { y: 0.05, z: -0.008, sy: 1.12 })
+    .add(new THREE.SphereGeometry(0.15, 14, 10), LEATHER, { y: 0.02, z: -0.03, sy: 1.08 })
+    .add(new THREE.ConeGeometry(0.035, 0.15, 8), LEATHER, { x: 0.085, y: 0.24, z: -0.01, rz: -0.12 })
+    .add(new THREE.ConeGeometry(0.035, 0.15, 8), LEATHER, { x: -0.085, y: 0.24, z: -0.01, rz: 0.12 })
+    .add(new THREE.CylinderGeometry(0.08, 0.1, 0.12, 10), LEATHER, { y: -0.14 })
+    .add(new THREE.TorusGeometry(0.15, 0.06, 8, 16), LEATHER, { y: -0.17, rx: Math.PI / 2 })
     .build()));
-  head.add(solid(new Pieces()
-    .add(new THREE.TorusGeometry(0.058, 0.017, 8, 18), BRASS, { x: 0.066, y: 0.07, z: 0.148 })
-    .add(new THREE.TorusGeometry(0.058, 0.017, 8, 18), BRASS, { x: -0.066, y: 0.07, z: 0.148 })
-    .build(), shiny));
   for (const side of [-1, 1]) {
-    const glass = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 8), lens);
-    glass.scale.z = 0.4;
-    glass.position.set(side * 0.066, 0.07, 0.147);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.018, 0.02), lens);
+    glass.position.set(side * 0.058, 0.07, 0.165);
+    glass.rotation.z = side * -0.22;
     head.add(glass);
   }
 
@@ -124,7 +129,7 @@ export function buildHero(kit: Kit): Hero {
   const leftLeg = limb(hips, 0.11, -0.02, legUpper(), legLower(), 0.42);
   const rightLeg = limb(hips, -0.11, -0.02, legUpper(), legLower(), 0.42);
 
-  // The kite wing: a straight leading spar, a swallow tail, and three battens a side.
+  // The glider wing: a straight leading spar, a scalloped bat's edge, and three ribs a side.
   const wings: THREE.Group[] = [];
   const tips: THREE.Object3D[] = [];
   for (const side of [-1, 1]) {
@@ -139,7 +144,8 @@ export function buildHero(kit: Kit): Hero {
     };
     // Rows from the spar to the trailing edge, so the cloth has a curve to it.
     const front = (t: number): [number, number] => [t * 2.5, 0.55 - t * 0.25 - t * t * 0.1];
-    const back = (t: number): [number, number] => [t * 2.6, t < 0.52 ? -1.15 + (t / 0.52) * 0.53 : -0.62 + ((t - 0.52) / 0.48) * 0.5];
+    // Three scallops between the ribs, deepest near the body.
+    const back = (t: number): [number, number] => [t * 2.6, -0.95 + t * 0.55 + Math.abs(Math.sin(t * Math.PI * 3)) * (0.32 - t * 0.12)];
     const steps = 10;
     for (let i = 0; i < steps; i += 1) {
       const a = i / steps;
@@ -152,12 +158,12 @@ export function buildHero(kit: Kit): Hero {
     geometry.computeVertexNormals();
     wing.add(solid(geometry, sail));
     const frame = new Pieces();
-    frame.add(new THREE.CylinderGeometry(0.022, 0.034, 2.45, 8), BRASS, { x: side * 1.2, y: 0.06, z: 0.42, rz: Math.PI / 2, ry: side * 0.13 });
-    for (const t of [0.2, 0.52, 0.84]) {
+    frame.add(new THREE.CylinderGeometry(0.022, 0.034, 2.45, 8), LEATHER, { x: side * 1.2, y: 0.06, z: 0.42, rz: Math.PI / 2, ry: side * 0.13 });
+    for (const t of [1 / 3, 2 / 3]) {
       const f = front(t);
       const r = back(t);
       const length = f[1] - r[1];
-      frame.add(new THREE.CylinderGeometry(0.014, 0.014, length, 6), BRASS, { x: side * f[0], y: Math.sin(t * Math.PI) * 0.16 + 0.02, z: (f[1] + r[1]) / 2, rx: Math.PI / 2 });
+      frame.add(new THREE.CylinderGeometry(0.014, 0.014, length, 6), LEATHER, { x: side * f[0], y: Math.sin(t * Math.PI) * 0.16 + 0.02, z: (f[1] + r[1]) / 2, rx: Math.PI / 2 });
     }
     wing.add(solid(frame.build(), shiny));
     wing.position.set(side * 0.1, 0.5, -0.24);
@@ -169,7 +175,7 @@ export function buildHero(kit: Kit): Hero {
     tips.push(tip);
   }
 
-  // The scarf trails behind as a ribbon of points that each follow the one before.
+  // The cape trails behind as a ribbon of points that each follow the one before.
   const scarfPosition = new Float32Array(SCARF * 2 * 3);
   const scarfIndex: number[] = [];
   const scarfUv = new Float32Array(SCARF * 2 * 2);
@@ -182,7 +188,7 @@ export function buildHero(kit: Kit): Hero {
   scarfGeometry.setAttribute('position', scarfAttribute);
   scarfGeometry.setAttribute('uv', new THREE.BufferAttribute(scarfUv, 2));
   scarfGeometry.setIndex(scarfIndex);
-  const scarf = new THREE.Mesh(scarfGeometry, new THREE.MeshStandardMaterial({ color: 0xf0a53a, map: cloth.map, bumpMap: cloth.bump, roughness: 0.8, side: THREE.DoubleSide, emissive: 0x6a3408, emissiveIntensity: 0.8 }));
+  const scarf = new THREE.Mesh(scarfGeometry, new THREE.MeshStandardMaterial({ color: 0x3a4050, map: cloth.map, bumpMap: cloth.bump, bumpScale: 0.5, roughness: 0.62, metalness: 0.08, side: THREE.DoubleSide, emissive: 0x10141e, emissiveIntensity: 0.6 }));
   scarf.frustumCulled = false;
   scarf.castShadow = true;
   const chain: THREE.Vector3[] = Array.from({ length: SCARF }, () => new THREE.Vector3());
@@ -271,9 +277,9 @@ export function buildHero(kit: Kit): Hero {
         wing.rotation.set(mix(-1.35, -1.42, open), 0, side * (flutter + open * 0.13));
       });
 
-      // Scarf.
+      // Cape.
       group.updateWorldMatrix(true, true);
-      head.localToWorld(neck.set(-0.05, -0.17, -0.13));
+      head.localToWorld(neck.set(0, -0.2, -0.16));
       if (loose || neck.distanceToSquared(chain[0]) > 60) { for (const point of chain) point.copy(neck); loose = false; }
       chain[0].copy(neck);
       for (let i = 1; i < SCARF; i += 1) {
@@ -289,7 +295,7 @@ export function buildHero(kit: Kit): Hero {
         pull.copy(chain[Math.min(SCARF - 1, i + 1)]).sub(chain[Math.max(0, i - 1)]);
         across.set(pull.z, 0, -pull.x);
         if (across.lengthSq() < 0.0001) across.set(1, 0, 0);
-        across.normalize().multiplyScalar(0.07 + i * 0.004);
+        across.normalize().multiplyScalar(0.2 + i * 0.018);
         const p = chain[i];
         scarfPosition[i * 6] = p.x - across.x; scarfPosition[i * 6 + 1] = p.y; scarfPosition[i * 6 + 2] = p.z - across.z;
         scarfPosition[i * 6 + 3] = p.x + across.x; scarfPosition[i * 6 + 4] = p.y + 0.02; scarfPosition[i * 6 + 5] = p.z + across.z;

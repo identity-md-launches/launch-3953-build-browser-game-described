@@ -317,28 +317,53 @@ export function clothTextures(kit: Kit, seed: number): { map: THREE.CanvasTextur
   return { map: finish(canvas, true, true), bump: reliefFrom(kit, size, height) };
 }
 
-/** The sailcloth of the kite wing: coral and cream panels with a sun stitched near the shoulder. */
+/** The cape's cloth: near-black panels with dark seams and a faint woven sheen. */
 export function sailTexture(kit: Kit): THREE.CanvasTexture {
   const size = 512;
   const canvas = kit.canvas2d(size, size);
   const ctx = context(canvas);
-  ctx.fillStyle = '#f4e4c4';
+  ctx.fillStyle = '#2a2e38';
   ctx.fillRect(0, 0, size, size);
   for (let i = 0; i < 4; i += 1) {
-    ctx.fillStyle = i % 2 === 0 ? '#ef6b46' : '#f3b24d';
+    ctx.fillStyle = i % 2 === 0 ? '#232731' : '#30353f';
     ctx.fillRect(60 + i * 118, 0, 56, size);
   }
-  ctx.strokeStyle = 'rgba(70, 40, 30, 0.55)';
+  ctx.strokeStyle = 'rgba(8, 10, 14, 0.75)';
   ctx.lineWidth = 3;
   ctx.setLineDash([9, 7]);
   for (let i = 0; i < 5; i += 1) { ctx.beginPath(); ctx.moveTo(56 + i * 118, 0); ctx.lineTo(56 + i * 118, size); ctx.stroke(); }
   ctx.setLineDash([]);
   const weave = fbmField(128, 8, 3, 91);
   for (let y = 0; y < 128; y += 1) for (let x = 0; x < 128; x += 1) {
-    ctx.fillStyle = `rgba(60, 40, 40, ${(weave[y * 128 + x] * 0.2).toFixed(3)})`;
+    const v = weave[y * 128 + x];
+    ctx.fillStyle = v > 0.55 ? `rgba(120, 132, 160, ${((v - 0.55) * 0.35).toFixed(3)})` : `rgba(0, 0, 0, ${((0.55 - v) * 0.4).toFixed(3)})`;
     ctx.fillRect(x * 4, y * 4, 4, 4);
   }
   return finish(canvas, false, true);
+}
+
+/**
+ * The bat emblem as one closed outline, 1 wide, centred on 0, y downward: two
+ * pointed ears, wings swept up to their tips and a scalloped lower edge to a tail.
+ */
+export function batOutline(): Array<[number, number]> {
+  const right: Array<[number, number]> = [];
+  const curve = (from: [number, number], control: [number, number], to: [number, number]) => {
+    for (let i = 1; i <= 6; i += 1) {
+      const t = i / 6;
+      const u = 1 - t;
+      right.push([u * u * from[0] + 2 * u * t * control[0] + t * t * to[0], u * u * from[1] + 2 * u * t * control[1] + t * t * to[1]]);
+    }
+  };
+  right.push([0, -0.075], [0.032, -0.15], [0.058, -0.072], [0.12, -0.07]);
+  curve([0.12, -0.07], [0.3, -0.05], [0.5, -0.17]);
+  right.push([0.44, 0.0]);
+  curve([0.44, 0.0], [0.38, -0.03], [0.32, 0.05]);
+  curve([0.32, 0.05], [0.25, 0.0], [0.17, 0.09]);
+  curve([0.17, 0.09], [0.08, 0.04], [0, 0.2]);
+  const left: Array<[number, number]> = [];
+  for (let i = right.length - 2; i > 0; i -= 1) left.push([-right[i][0], right[i][1]]);
+  return right.concat(left);
 }
 
 /** A gas balloon: broad stripes and a painted face, helpless with laughter. Pale, so each balloon can carry its own tint. */
@@ -372,7 +397,7 @@ export function signTexture(kit: Kit): THREE.CanvasTexture {
   const ctx = context(canvas);
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, 1024, 1152);
-  const names: Array<[string, string]> = [['HOTEL ORLO', '#ff7a59'], ['VESPER ELECTRIC', '#ffd27a'], ['MOTH & SONS', '#63e0d0'], ['THE LARK', '#ff9fbe'], ['NIGHT FERRY', '#8fc4ff'], ['PELLA TEA', '#ffc05c']];
+  const names: Array<[string, string]> = [['HOTEL ORLO', '#ff7a59'], ['GOTHAM ELECTRIC', '#ffd27a'], ['MOTH & SONS', '#63e0d0'], ['THE LARK', '#ff9fbe'], ['NIGHT FERRY', '#8fc4ff'], ['PELLA TEA', '#ffc05c']];
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   names.forEach(([name, tint], i) => {
@@ -470,30 +495,26 @@ export function waterTextures(kit: Kit, seed: number): { map: THREE.CanvasTextur
   return { map: finish(canvas, true, true), bump: reliefFrom(kit, size, height) };
 }
 
-/** The Dawn Lamp's mark: a half sun over three waves. */
-export function dawnTexture(kit: Kit): THREE.CanvasTexture {
+/** The Bat-Signal's mark: a dark bat cut from a bright disc of light, as it falls on the cloud. */
+export function signalTexture(kit: Kit): THREE.CanvasTexture {
   const canvas = kit.canvas2d(512, 512);
   const ctx = context(canvas);
-  const halo = ctx.createRadialGradient(256, 256, 40, 256, 256, 256);
-  halo.addColorStop(0, 'rgba(255, 214, 140, 0.55)');
-  halo.addColorStop(0.8, 'rgba(255, 170, 90, 0.18)');
-  halo.addColorStop(1, 'rgba(255, 150, 70, 0)');
+  const halo = ctx.createRadialGradient(256, 256, 60, 256, 256, 256);
+  halo.addColorStop(0, 'rgba(255, 236, 170, 0.5)');
+  halo.addColorStop(0.75, 'rgba(255, 210, 120, 0.16)');
+  halo.addColorStop(1, 'rgba(255, 190, 90, 0)');
   ctx.fillStyle = halo;
   ctx.fillRect(0, 0, 512, 512);
-  ctx.fillStyle = '#fff1cf';
-  ctx.strokeStyle = '#fff1cf';
-  ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.arc(256, 280, 74, Math.PI, 0); ctx.fill();
-  ctx.lineWidth = 16;
-  for (let i = 0; i < 7; i += 1) {
-    const a = Math.PI + (i / 6) * Math.PI;
-    ctx.beginPath(); ctx.moveTo(256 + Math.cos(a) * 100, 280 + Math.sin(a) * 100); ctx.lineTo(256 + Math.cos(a) * 148, 280 + Math.sin(a) * 148); ctx.stroke();
-  }
-  ctx.lineWidth = 12;
-  for (let i = 0; i < 3; i += 1) {
-    ctx.beginPath();
-    for (let x = -110 + i * 22; x <= 110 - i * 22; x += 5) { const y = 310 + i * 26 + Math.sin(x * 0.1) * 6; if (x === -110 + i * 22) ctx.moveTo(256 + x, y); else ctx.lineTo(256 + x, y); }
-    ctx.stroke();
-  }
+  const disc = ctx.createRadialGradient(256, 256, 20, 256, 256, 180);
+  disc.addColorStop(0, '#fff6d8');
+  disc.addColorStop(0.85, '#ffe39a');
+  disc.addColorStop(1, 'rgba(255, 214, 120, 0.4)');
+  ctx.fillStyle = disc;
+  ctx.beginPath(); ctx.ellipse(256, 256, 190, 140, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#000000';
+  ctx.beginPath();
+  batOutline().forEach(([x, y], i) => { if (i === 0) ctx.moveTo(256 + x * 330, 262 + y * 330); else ctx.lineTo(256 + x * 330, 262 + y * 330); });
+  ctx.closePath();
+  ctx.fill();
   return finish(canvas, false, true);
 }

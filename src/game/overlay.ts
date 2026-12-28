@@ -376,23 +376,33 @@ export function drawOverlay(canvas: HTMLCanvasElement, layout: HudLayout, state:
     ctx.font = FONT;
   }
 
-  // The ring that fills while cranking.
+  // The ring that fills while cranking. It sits over the machine where it can, and is held inside the
+  // free part of the view, clear of the kit's buttons, with room for its full outer edge, whatever the camera does.
   if (state.channel) {
+    const RADIUS = 20;
+    // The stroke is 5 wide, so the ring reaches 22.5 from its centre; 6 more keeps it off the buttons.
+    const reach = RADIUS + 2.5 + 6;
+    const free = layout.free;
     view.set(state.channel.x, state.channel.y, state.channel.z).applyMatrix4(camera.matrixWorldInverse);
     const depth = -view.z;
+    let sx = (free.left + free.right) / 2;
+    let sy = free.bottom - reach;
     if (depth > 0.1) {
-      const sx = w / 2 + (view.x / (depth * tanHalf * camera.aspect)) * (w / 2);
-      const sy = h / 2 - (view.y / (depth * tanHalf)) * (h / 2);
-      ctx.lineWidth = 5;
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = 'rgba(10, 14, 22, 0.6)';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 20, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(255, 198, 104, 0.98)';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, state.channel.progress));
-      ctx.stroke();
+      sx = w / 2 + (view.x / (depth * tanHalf * camera.aspect)) * (w / 2);
+      sy = h / 2 - (view.y / (depth * tanHalf)) * (h / 2);
     }
+    const within = (value: number, low: number, high: number): number => (high - low < reach * 2 ? (low + high) / 2 : Math.min(high - reach, Math.max(low + reach, value)));
+    sx = within(sx, free.left, free.right);
+    sy = within(sy, free.top, free.bottom);
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(10, 14, 22, 0.6)';
+    ctx.beginPath();
+    ctx.arc(sx, sy, RADIUS, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 198, 104, 0.98)';
+    ctx.beginPath();
+    ctx.arc(sx, sy, RADIUS, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, state.channel.progress));
+    ctx.stroke();
   }
 }

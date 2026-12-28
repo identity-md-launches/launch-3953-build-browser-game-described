@@ -1,4 +1,4 @@
-// The things the run is about: three rooftop generators, and the Dawn Lamp at
+// The things the run is about: three rooftop generators, and the Bat-Signal at
 // the far end of the city.
 import * as THREE from 'three';
 import type { Kit } from '../platform/kit/types';
@@ -6,7 +6,7 @@ import { softBeam } from './beams';
 import { Pieces } from './geo';
 import type { Plan } from './layout';
 import type { Particles } from './particles';
-import { beamTexture, dawnTexture, glowTexture, lensTexture, metalTextures } from './textures';
+import { beamTexture, signalTexture, glowTexture, lensTexture, metalTextures } from './textures';
 
 export interface Generator {
   x: number; y: number; z: number;
@@ -107,7 +107,7 @@ export function buildMachines(kit: Kit, scene: THREE.Scene, plan: Plan): Machine
     return generator;
   });
 
-  // The Dawn Lamp: a great shuttered searchlight on the last tower.
+  // The Bat-Signal: a great shuttered searchlight on the last tower.
   const { lamp: tower } = plan;
   const lampGroup = new THREE.Group();
   lampGroup.position.set(tower.x, tower.top, tower.z);
@@ -138,7 +138,7 @@ export function buildMachines(kit: Kit, scene: THREE.Scene, plan: Plan): Machine
   lampGroup.add(standMesh, drumMesh);
   scene.add(lampGroup);
   // The mark it throws on the cloud.
-  const markMaterial = new THREE.MeshBasicMaterial({ map: dawnTexture(kit), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  const markMaterial = new THREE.MeshBasicMaterial({ map: signalTexture(kit), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
   const mark = new THREE.Mesh(new THREE.PlaneGeometry(116, 116), markMaterial);
   mark.position.set(tower.x, tower.top + 132, tower.z + 188);
   mark.renderOrder = 2;

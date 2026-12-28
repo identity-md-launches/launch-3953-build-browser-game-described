@@ -1,9 +1,9 @@
-// The Glares: Doctor Giggle's little striped airships, each with a searchlight.
+// The Glares: the Joker's little striped airships, each with a searchlight.
 // They hunt from above, over any roof, which the crew cannot. In the beam too
 // long, the player is spotted: the light locks on and fireworks follow, that
 // hurt whoever they burst beside, guards as well. A tank or a wall breaks the
 // beam, a fast glide outruns it, a hook through the lamp puts it out. The Big
-// Top is the same thing, three times the size, and guards the Dawn Lamp.
+// Top is the same thing, three times the size, and guards the Bat-Signal.
 import * as THREE from 'three';
 import type { Kit } from '../platform/kit/types';
 import { sight } from './aim';

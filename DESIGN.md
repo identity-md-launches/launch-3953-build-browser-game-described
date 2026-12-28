@@ -1,21 +1,23 @@
-# Design: Vesper Blackout
+# Design: Gotham Blackout
 
-A 3D rooftop game. A night courier glides and grapples across a blacked-out city, finds the fuses for
-one generator in each of three districts, restarts them, and winds up the Dawn Lamp on the last tower.
+A 3D rooftop game. Batman glides and grapples across a blacked-out Gotham, finds the fuses for one
+generator in each of three districts, restarts them, and winds up the Bat-Signal on the last tower.
 
-This is an original game with its own name, characters, city and look. The brief asked for a film and
-comic hero's world; none of its characters, names or emblems are used. What is kept is the play it
-described: gliding, grappling, three generators, gas balloons, torch patrols, and the ways to lose.
+The names are the creator's: Gotham, Batman, the Joker and the Bat-Signal. The template allows existing
+characters (TEMPLATE_RULES.md). Every model, texture and sound is made in code for this game. The hero,
+the bat emblem and the Signal are this game's own procedural art, and the game copies no existing game.
 
-- **Wren**, the player: a courier for the city grid, with a flying cap, goggles, a teal jacket, a long
-  marigold scarf and a striped kite wing.
-- **Vesper**, the city: brick and pale stone towers with water tanks, on a dark bay.
-- **The crew** of Doctor Giggle, a fairground gas-man who is named but never seen: tailcoats and brass
-  breathing masks, with torches.
+- **Batman**, the player: a slate-grey suit, a black cowl with two pointed ears and pale eye slits, a
+  gold belt with a line-reel, a dark bat emblem on the chest, a cape that trails behind, and a ribbed
+  glider wing with a scalloped bat's edge that folds into the back (`src/game/hero.ts`).
+- **Gotham**, the city: brick and pale stone towers with water tanks, on a dark bay.
+- **The Joker's goons**: a fairground crew in tailcoats and brass breathing masks, with torches. The
+  Joker is named but never seen; his laughing-gas balloons and airships carry his work.
 - **The drummer**, one of the crew: big, in night blue and ivory with a plumed cap, behind a bass drum.
-- **The Glares**, small striped airships with a searchlight, and **the Big Top**, a red one nearly three
-  times the size.
-- **The Dawn Lamp**, the goal: a searchlight that throws a half sun over waves onto the clouds.
+- **The Glares**, small striped airships with a searchlight, and **the Big Top**, the Joker's red one,
+  nearly three times the size.
+- **The Bat-Signal**, the goal: a great searchlight that throws a dark bat in a bright disc onto the
+  clouds (`signalTexture` in `src/game/textures.ts`, the same outline as the chest emblem).
 - **Three landmarks**, one for each district, asleep until its power is back: the great wheel at
   Dockside, the three smoking stacks of the Copperworks, and the clock on Crown Hill.
 
@@ -35,11 +37,11 @@ described: gliding, grappling, three generators, gas balloons, torch patrols, an
 | Torch guard | Sees along a torch beam; chases, throws cans, swings | Dash, drop, fast glide or arriving hook |
 | Drummer | Hears all round, turns slowly. The drum stops a dash from the front; the beat runs out as a ring | Jump the ring; get behind, drop on him, or stun him |
 | Glare | Hunts from above over any roof. Held in the beam, the player is spotted and fireworks follow | Break the line of sight, outrun it, hook its lamp twice, or lure the fireworks into guards |
-| Big Top | Guards the Dawn Lamp and jams it at 34% and 67% until its light is hooked | Four hooks bring it down, and the lamp winds twice as fast |
+| Big Top | Guards the Bat-Signal and jams it at 34% and 67%. Each hook on its searchlight lifts the next jam at once, and the objective and a notice say to go back to winding | Four hooks bring it down, and the Signal winds twice as fast |
 | Balloons | Tied across the gaps; loose ones drift after the player, faster for whoever lingers | Pop them, or pass close for Spark |
 
 **The run.** Dockside teaches the wing, hook and drummer. Copperworks adds the Glare, a second drummer
-and the gas. Crown Hill brings two Glares and larger drops. The Big Top over the Dawn Lamp is the peak.
+and the gas. Crown Hill brings two Glares and larger drops. The Big Top over the Bat-Signal is the peak.
 
 **Difficulty**, from `src/game/rules.ts`:
 
@@ -62,13 +64,16 @@ The run has one arc, and the picture and the sound both follow it (`warm` in `sr
 | | Blackout | Each district lit | The win |
 | --- | --- | --- | --- |
 | Weather (`weather.ts`) | Rain, splashes, far lightning with late thunder | Rain thins, gone by the third | Clear |
-| Sky and fog (`sky.ts`) | Cold blue, heavy cloud | Stars, a warm horizon | Dawn, and the lamp's mark on the clouds |
+| Sky and fog (`sky.ts`) | Cold blue, heavy cloud | Stars, a warm horizon | Dawn, and the Bat-Signal on the clouds |
 | City (`city.ts`, `landmarks.ts`) | Dark windows, a few candles | Windows, signs, bulbs and its landmark | Fireworks |
 | Street (`life.ts`) | Stalled cars, a few blinking | Traffic with headlights | The same |
 | Music (`score.ts`) | Strings and a stray music box | Walking bass, brushes, vibraphone, horn | The same walk in the major |
 
-A run ends in a short scene before the end screen: 4.2 seconds of the lamp and fireworks for a win, 1.3
-seconds of the fall when health runs out. Reaching the street ends it at once.
+A run ends in a short scene before the end screen: 4.2 seconds of the Signal and fireworks for a win, 1.3
+seconds of the fall when health runs out. Reaching the street ends it at once. The loss screen names what
+took the last of the health: a gas balloon or the gas in the street ("The gas got you"), a guard's torch
+("A guard got you"), or a drummer's shockwave, a thrown can or a firework ("You ran out of health"),
+each with advice for that hazard.
 
 ## Principles in the source
 
@@ -123,13 +128,14 @@ Overlay, from `src/game/overlay.ts` and the markers in `src/game/index.ts`:
 | Glare on the compass; being spotted | `rgba(255, 138, 120, 1)` |
 | Beam closing on the player | `rgba(255, 232, 170, 0.95)` |
 | Rising words | `#ffdf9a`, or `#ffb0a0` for a refusal, over a dark outline |
-| Dawn Lamp marker | `rgba(255, 222, 140, 1)` |
+| Bat-Signal marker | `rgba(255, 222, 140, 1)` |
 | Grapple bracket | `rgba(122, 240, 220, 1)` over a dark outline |
 | Balloon bracket | `rgba(255, 138, 120, 1)` over a dark outline |
 | Street warning | `#fff3e2` on `rgba(120, 22, 16, 0.92)` |
 
-World: fog `#1b3346` warming towards `#4a3a3a`; moonlight `#bcd2f2`; Wren in teal `#2b8c8a` with a
-marigold scarf `#f0a53a`; the crew in wine `#8a3f52` with brass `#e2b75a`.
+World: fog `#1b3346` warming towards `#4a3a3a`; moonlight `#bcd2f2`; Batman in slate `#5a606c` and
+`#2c3039`, cowl, gloves and boots `#16181e`, belt `#d6a835`, eye slits `#e8f0ff`, cape `#3a4050` over
+cloth `#2a2e38`; the Signal's disc `#fff6d8` to `#ffe39a`; the crew in wine `#8a3f52` with brass `#e2b75a`.
 
 ## Typography
 
@@ -147,7 +153,9 @@ warnings and rising words. Rooftop signs are part of the world and use bold Geor
   nearest fuse, or the generator once it can be cranked, gets one; the rest show on the compass.
 - **Hook bracket:** square corners on a roof edge, a broken circle on anything that
   can be shot: a balloon, a lit searchlight, a guard on his way down.
-- **Crank ring:** fills over the generator while it is cranked, and keeps its progress if you let go.
+- **Crank ring:** fills over the generator or the Signal while it is cranked, and keeps its progress if you
+  let go. Its centre is held inside `layout.free` with room for its 22.5 px outer edge plus 6 px, so it
+  never lands on a kit button or leaves the view; behind the camera it sits at the foot of the free area.
 - **Warning:** one line for falling too low, standing in gas, or being spotted.
 - **Spotted ring:** closes round the crosshair as a beam holds the player.
 - **Blow marker:** an arc on the side the last hit came from.
@@ -180,9 +188,36 @@ An upright view uses a wider lens (72 degrees instead of 62) and a camera closer
   no fork, and fireworks come less often.
 - **Low quality** turns off bloom, the grade and shadows, thins rain, mist, birds, cars and particles, and
   brings the fog closer. Contact patches get darker and lamps keep a painted halo, so it still reads.
-- **Medium** uses 2 samples a pixel and high uses 4. Render targets follow `renderer.getDrawingBufferSize()`.
+- **Medium** uses 2 samples a pixel and a 1024 moon shadow map; high uses 4 and 2048. Changing Quality in
+  Settings rebuilds the post-processing chain (disposing the old targets) and reallocates the shadow map.
+- Render targets are exactly `renderer.getDrawingBufferSize()`: the composer scales the size it is given by
+  the pixel ratio it captured, so it is given the buffer divided by that ratio.
+- Reduce motion is read every frame, so turning it on in Settings dims the flash shell, halo, rings and
+  impact light at once, as when it is on from the start.
 
 ## Validation
+
+### This revision (28 December 2026)
+
+Changes: the story uses the creator's names (Gotham Blackout, Batman, the Joker, the Bat-Signal), with a
+new procedural hero and Signal. The other fixes cover composer target size, the crank ring's placement,
+quality changes mid-visit, live Reduce motion, loss advice by hazard, and the Big Top jam clearing on a hit.
+
+- `npx tsc --noEmit -p .`: no errors. `npm run build`: source check clean (31 files), build succeeded.
+  `dist/index.html` share tags were re-added after the build (see Limits).
+- Composer sizing, run in Node on three's own `EffectComposer` with a stub renderer: drawing buffers
+  780 x 1688 at ratio 2, 585 x 1266 at 1.5 and 1280 x 720 at 1 each gave render targets of exactly that size.
+- Crank ring, run in Node on `drawOverlay` with a recording canvas and hand-built layouts for 390 x 844,
+  844 x 390 and 1280 x 720 (not the kit's measured ones): 4,000 random camera turns per view, including
+  looking away from the machine. All 24,000 ring strokes stayed inside `layout.free` with their full
+  outer edge, and none touched the pause or action buttons.
+- **Not run this revision:** Playwright's Chromium was killed by this machine's sandbox (SIGSYS) at launch,
+  so the export was not played in a browser. Nothing in the hero's new look, the Signal, the frame rate or
+  the overlay was seen rendered. The design review probe (`taste.mjs`) also needs that browser and was not
+  run. The loss wording, the jam clearing and the live Reduce motion were checked by reading the code, not
+  by play. The results below are from the previous round's build.
+
+### Previous round
 
 Stage 3, checked on 28 December 2026 with headless Chromium on a machine with no graphics card. The
 README covers installing, running and rebuilding.
@@ -232,7 +267,21 @@ border and a shadow. That panel belongs to the protected `src/platform/shell.css
 | Colours | Title contrast passed the probe. Contrast over the moving 3D view was not measured |
 | UI | Checked in source and in rendered frames |
 
-Findings fixed in this stage:
+Findings fixed in this revision (from an outside review; each confirmed in the source first):
+
+- **High:** the title, briefing, hero and goal used made-up names in place of the creator's Gotham,
+  Batman, the Joker and the Bat-Signal (`src/game/index.ts:1156`, `src/game/hero.ts`, `src/game/textures.ts`).
+- **High:** post-processing targets were the drawing buffer times the pixel ratio, four times the pixels
+  at DPR 2 (`src/game/index.ts:676`).
+- **High:** the crank ring could land on Flash or Pause, or leave the view (`src/game/overlay.ts:384`).
+- **Medium:** Settings to Medium kept 4x sampling and the 2048 shadow map (`src/game/index.ts:657`,
+  `src/game/sky.ts:120`).
+- **Medium:** Reduce motion turned on in Settings did not dim the flash (`src/game/impact.ts:28`).
+- **Medium:** a torch knockout was blamed on the gas (`src/game/index.ts:1106`).
+- **Medium:** after a hook freed the Signal, the objective still said to hook the searchlight
+  (`src/game/index.ts:880`).
+
+Findings fixed in the previous round:
 
 - **High:** rising words could cover the objective in a wide view (`src/game/overlay.ts:348`).
 - **High:** a single invalid pixel on a roof seen edge on was spread by bloom into a white wash over a third

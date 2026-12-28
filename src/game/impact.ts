@@ -23,10 +23,12 @@ export class Impact {
   private light = new THREE.PointLight(0xffffff, 0, 60, 1.5);
   private fade = 6;
   private next = 0;
-  private calm: boolean;
+  private readonly kit: Kit;
+  /** Read every time, so turning Reduce motion on in Settings takes effect at once. */
+  private get calm(): boolean { return this.kit.reducedMotion; }
 
   constructor(kit: Kit, scene: THREE.Scene) {
-    this.calm = kit.reducedMotion;
+    this.kit = kit;
     // Bright on a line near the rim, and clear on both sides of it.
     const flat = new THREE.RingGeometry(0.7, 1, 56, 4).rotateX(-Math.PI / 2);
     const spread = flat.getAttribute('position');

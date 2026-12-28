@@ -1,4 +1,4 @@
-// The music of Vesper, written for this game: eight slow bars in G minor that
+// The music of Gotham, written for this game: eight slow bars in G minor that
 // start as strings and a stray music box, and gain a walking bass, brushes,
 // vibraphone and a muted horn as the districts come back. A stand at a machine
 // or an airship overhead brings in the drums.

@@ -1,6 +1,6 @@
-// Vesper Blackout: a night courier crosses the rooftops of a city that has lost
-// its lights. Find the fuses, restart three rooftop generators, one for each
-// district, and wind up the Dawn Lamp on the last tower.
+// Gotham Blackout: Batman crosses the rooftops of a city that has lost its
+// lights. Find the fuses, restart three rooftop generators, one for each
+// district, and wind up the Bat-Signal on the last tower.
 //
 // This file is the rules of the run. The plan of the city is in layout.ts and
 // what stands on it in city.ts; the way the player moves is in player.ts and
@@ -12,8 +12,8 @@
 //
 // How a run goes: Dockside teaches the wing, the hook and the dash. Copperworks
 // adds the Glares, a second drummer, and more guards by balloon while the gas
-// climbs. Crown Hill has more of everything. Then the Big Top, over
-// the Dawn Lamp, which has to be wound under its light.
+// climbs. Crown Hill has more of everything. Then the Joker's Big Top, over
+// the Bat-Signal, which has to be wound under its light.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -24,7 +24,7 @@ import { createSound } from './audio';
 import { Balloons, type Balloon, type BalloonEvents } from './balloons';
 import { buildCity } from './city';
 import { Coach } from './coach';
-import { Crew, type CrewEvents, type Hand, type Quarry } from './crew';
+import { Crew, type Blow, type CrewEvents, type Hand, type Quarry } from './crew';
 import { Footing } from './footing';
 import { Fuses, type FuseEvents } from './fuses';
 import { Glares, type GlareEvents, type Ship } from './glare';
@@ -55,12 +55,14 @@ const EDGE_Z = 300;
 /** How far a hook reaches a lamp or a balloon, which it only has to hit. */
 const SHOT_RANGE = 50;
 const CHAIN_SECONDS = 6;
-/** How far through a crank the next guards come down: at a generator, and at the Dawn Lamp. */
+/** How far through a crank the next guards come down: at a generator, and at the Bat-Signal. */
 const DROPS = [[0.45], [0.25, 0.65], [0.25, 0.65]];
-/** How far the Dawn Lamp winds before the Big Top jams it, by how many times its own lamp has been hooked. */
+/** How far the Bat-Signal winds before the Big Top jams it, by how many times its own lamp has been hooked. */
 const JAMS = [0.34, 0.67];
 const LAMP_DROPS = [0.12, 0.45, 0.78];
 
+/** Whatever last took health. */
+type Cause = Blow | 'balloon' | 'gas' | 'firework';
 type Mark = { kind: 'balloon'; balloon: Balloon } | { kind: 'ship'; ship: Ship } | { kind: 'hand'; hand: Hand };
 
 const clock = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
@@ -165,6 +167,8 @@ function setup(kit: Kit): Game {
   let atLamp = false;
   let beenAtLamp = false;
   let jammed = false;
+  /** What took health last, so the end screen gives the right advice. */
+  let lastBlow: Cause = 'gas';
   let turnedAway = -1;
   let peak = 0;
   /** The morning after a win, 0 to 1, and the wait before the next firework over it. */
@@ -263,8 +267,9 @@ function setup(kit: Kit): Game {
     impact.say(times > 1 ? `${words} +${worth} (x${times})` : `${words} +${worth}`, at.x, at.y, at.z);
   };
 
-  const harm = (amount: number, fromX: number, fromZ: number, push: number) => {
+  const harm = (amount: number, fromX: number, fromZ: number, push: number, cause: Cause) => {
     if (over || mercy > 0) return;
+    lastBlow = cause;
     health = Math.max(0, health - amount * rules.harm);
     if (health < 0.005) health = 0;
     mercy = 1.2;
@@ -293,7 +298,7 @@ function setup(kit: Kit): Game {
       sound.play('giggle', 1, balloon.position);
       life.startle(balloon.position, 16);
       popGlow(balloon);
-      harm(BALLOON_HARM, balloon.position.x, balloon.position.z, 3);
+      harm(BALLOON_HARM, balloon.position.x, balloon.position.z, 3, 'balloon');
     },
     loosed() { sound.play('loosed'); },
     skimmed(balloon, near) {
@@ -307,7 +312,7 @@ function setup(kit: Kit): Game {
   };
   const DOWNED: Record<string, string> = { dash: 'Knocked flat', drop: 'From above', hook: 'Hooked in', glide: 'Fly-by', dazed: 'Out cold', blast: 'Own fireworks', shot: 'Shot down' };
   const crewEvents: CrewEvents = {
-    hurt(amount, from) { if (player.dashTimer <= 0) harm(amount, from.x, from.z, 7); },
+    hurt(amount, from, cause) { if (player.dashTimer <= 0) harm(amount, from.x, from.z, 7, cause); },
     noticed(at) { sound.play('noticed', 1, at); },
     threw() { sound.play('throw'); },
     burst(at) { sound.play('burst', 1, at); impact.glow(at, 0x7dffa0, 60, 7); },
@@ -354,7 +359,7 @@ function setup(kit: Kit): Game {
       impact.glow(at, 0xffa050, 150, 6);
       impact.ring(at, 0xffc080, 6, 0.4, 1, camera.quaternion);
       jolt(Math.max(0, 0.3 - away * 0.02));
-      if (away < 2.7 && player.dashTimer <= 0) harm(0.13, at.x, at.z, 8);
+      if (away < 2.7 && player.dashTimer <= 0) harm(0.13, at.x, at.z, 8, 'firework');
       crew.blast(at, 3.4, crewEvents);
       balloons.popNear(at, 3.4);
     },
@@ -458,7 +463,7 @@ function setup(kit: Kit): Game {
     linger = 0;
     if (lit === DISTRICTS.length) {
       machines.setLamp('ready');
-      coach.now('The whole city is lit. Now for the Dawn Lamp, on the tall north tower.', 6);
+      coach.now('The whole city is lit. Now for the Bat-Signal, on the tall north tower.', 6);
     } else {
       coach.now(`${DISTRICTS[index]} is lit, and its fans push the gas back. ${DISTRICTS[lit]} needs ${fuses.needed(lit)} fuses.`, 5.5);
       coach.once('steam', 'Glide into the steam over a vent and it lifts you. The next fuse hangs in one.', 5.5);
@@ -632,21 +637,43 @@ function setup(kit: Kit): Game {
 
   // ---- drawing, with a soft glow on everything bright ----------------------
   let composer: EffectComposer | null = null;
+  /** The passes this game made for the composer, disposed with it. The grade pass lives on. */
+  let ownPasses: Array<{ dispose(): void }> = [];
+  /** The renderer's pixel ratio when the composer was made: it multiplies every size it is given by this. */
+  let composedRatio = 1;
+  let composedTier = '';
   let composedAt = '';
   const drawn = new THREE.Vector2();
+  const dropComposer = () => {
+    if (!composer) return;
+    for (const pass of ownPasses) pass.dispose();
+    composer.dispose();
+    composer = null;
+    ownPasses = [];
+    composedAt = '';
+  };
   const render = (renderer: THREE.WebGLRenderer) => {
+    // A change of quality in Settings rebuilds the chain at the new tier's sampling, or drops it.
+    if (kit.quality !== composedTier) { dropComposer(); composedTier = kit.quality; }
     if (kit.quality === 'low') { renderer.render(scene, camera); return; }
     renderer.getDrawingBufferSize(drawn);
     if (!composer) {
       composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(drawn.x, drawn.y, { type: THREE.HalfFloatType, samples: kit.quality === 'high' ? 4 : 2 }));
-      composer.addPass(new RenderPass(scene, camera));
-      composer.addPass(buildMend());
-      composer.addPass(new UnrealBloomPass(new THREE.Vector2(drawn.x / 2, drawn.y / 2), 0.46, 0.7, 1.0));
-      composer.addPass(new OutputPass());
+      composedRatio = renderer.getPixelRatio() || 1;
+      const scenePass = new RenderPass(scene, camera);
+      const mend = buildMend();
+      const bloom = new UnrealBloomPass(new THREE.Vector2(drawn.x / 2, drawn.y / 2), 0.46, 0.7, 1.0);
+      const output = new OutputPass();
+      ownPasses = [scenePass, mend, bloom, output];
+      composer.addPass(scenePass);
+      composer.addPass(mend);
+      composer.addPass(bloom);
+      composer.addPass(output);
       composer.addPass(grade.pass);
     }
+    // Every target is exactly the drawing buffer: the composer scales what it is given by its own ratio.
     const key = `${drawn.x}x${drawn.y}`;
-    if (key !== composedAt) { composedAt = key; composer.setSize(drawn.x, drawn.y); }
+    if (key !== composedAt) { composedAt = key; composer.setSize(drawn.x / composedRatio, drawn.y / composedRatio); }
     composer.render();
   };
 
@@ -657,7 +684,7 @@ function setup(kit: Kit): Game {
     const all = lit === DISTRICTS.length;
     const need = all ? 0 : fuses.needed(lit);
     const have = all ? 0 : fuses.held(lit);
-    hud.objective(all ? (jammed ? 'Hook the Big Top searchlight' : beenAtLamp ? 'Wind the Dawn Lamp' : 'Reach the Dawn Lamp') : have < need ? `${DISTRICTS[lit]}: find the fuses` : `${DISTRICTS[lit]}: restart the generator`);
+    hud.objective(all ? (jammed ? 'Hook the Big Top searchlight' : beenAtLamp ? 'Wind the Bat-Signal' : 'Reach the Bat-Signal') : have < need ? `${DISTRICTS[lit]}: find the fuses` : `${DISTRICTS[lit]}: restart the generator`);
     hud.meter('health', 'Health', health);
     hud.meter('spark', 'Spark', spark);
     hud.meter('dash', 'Dash', player.dashReady);
@@ -766,7 +793,7 @@ function setup(kit: Kit): Game {
     const wasAt = atLamp;
     atLamp = ready && beside(machines.lamp);
     if (atLamp) beenAtLamp = true;
-    if (atLamp && !wasAt) coach.once('lamp', `${coach.How('use')} to wind the Dawn Lamp. Bring the Big Top down and it winds twice as fast.`, 7, true);
+    if (atLamp && !wasAt) coach.once('lamp', `${coach.How('use')} to wind the Bat-Signal. Bring the Big Top down and it winds twice as fast.`, 7, true);
     const was = cranking >= 0 || winding;
     const turning = input.held('use') && hurt < 0.5;
     cranking = near >= 0 && turning ? near : -1;
@@ -790,7 +817,7 @@ function setup(kit: Kit): Game {
         sound.play('clang');
         jolt(0.15);
         impact.say('Jammed', machine.x, machine.y + 5, machine.z, 'bad');
-        coach.now(`The Big Top has jammed the lamp. Aim at its searchlight and ${coach.how('primary')} to free it.`, 6);
+        coach.now(`The Big Top has jammed the Signal. Aim at its searchlight and ${coach.how('primary')} to free it.`, 6);
       }
       jammed = stuck;
       const steps = winding ? LAMP_DROPS : DROPS[cranking];
@@ -846,11 +873,17 @@ function setup(kit: Kit): Game {
       impact.glow(ship.lamp, 0xfff0c0, 420, 6);
       impact.ring(ship.lamp, 0xfff0c0, 4 * ship.size, 0.4, 1, camera.quaternion);
       const last = glares.strike(ship);
+      // A hit that lifts the jam says so at once, so the player goes back to winding.
+      if (ship.boss && jammed && machines.lamp.charge < (JAMS[4 - ship.hearts] ?? 1)) {
+        jammed = false;
+        impact.say('Freed', machines.lamp.x, machines.lamp.y + 5, machines.lamp.z);
+        coach.now(`The Signal is free. ${coach.How('use')} to finish winding.`, 5);
+      }
       reward(last ? (ship.boss ? 800 : 250) : 80, last ? (ship.boss ? 'Big Top down' : 'Glare down') : 'Lamp out', ship.lamp);
       earn(last ? 0.4 : 0.15);
       if (!last) return;
       ships += 1;
-      if (ship.boss) { bossDown = true; coach.now('The Big Top is down. The Dawn Lamp winds twice as fast now.', 5); }
+      if (ship.boss) { bossDown = true; coach.now('The Big Top is down. The Bat-Signal winds twice as fast now.', 5); }
       else glareIn = 34;
     }
   };
@@ -863,7 +896,7 @@ function setup(kit: Kit): Game {
         glares.send(1, true, lampHome);
         if (rules.id === 'fierce') glares.send(1, false, player.position);
         sound.play('spotted');
-        coach.now('The Big Top, over the Dawn Lamp. Hook its lamp whenever it is lit, or wind under fire.', 6.5);
+        coach.now('The Joker\'s Big Top, over the Bat-Signal. Hook its searchlight twice to free the Signal, or wind under fire.', 6.5);
       }
     } else {
       glareIn -= dt;
@@ -884,6 +917,7 @@ function setup(kit: Kit): Game {
     gassed += ((inside ? 1 : 0) - gassed) * Math.min(1, dt * (inside ? 6 : 2.5));
     if (!inside) return;
     health = Math.max(0, health - 0.13 * rules.harm * dt);
+    lastBlow = 'gas';
     cough -= dt;
     if (cough <= 0) { cough = 1.3; sound.play('cough'); }
   };
@@ -929,7 +963,7 @@ function setup(kit: Kit): Game {
       over = false; won = false; lit = 0; downed = 0; popped = 0; glideNow = 0; glideBest = 0;
       cranking = -1; prompted = -1; linger = 0; releaseIn = 20; stepped = 0; arrived = 0; dashWas = true;
       spark = 0; flashed = 0; flashRest = 0; shotRest = 0; crouch = 0; freeze = 0; chain = 0; chainLeft = 0; skims = 0; ships = 0;
-      gas = 0; gassed = 0; cough = 0; drops = 0; glareIn = 25; spottedFor = 0; bossSent = false; bossDown = false; winding = false; atLamp = false; beenAtLamp = false; jammed = false; turnedAway = -1; peak = 0;
+      gas = 0; gassed = 0; cough = 0; drops = 0; glareIn = 25; spottedFor = 0; bossSent = false; bossDown = false; winding = false; atLamp = false; beenAtLamp = false; jammed = false; lastBlow = 'gas'; turnedAway = -1; peak = 0;
       hasTarget = false; sighted = null;
       lingerAt.copy(player.position);
       camYaw = 0;
@@ -1057,15 +1091,22 @@ function setup(kit: Kit): Game {
         impact.ring(spot, 0xffe0a0, 60, 1.8, 1);
         readouts(input);
         wonAt = world;
-        close(true, 'Dawn over Vesper', bossDown ? 'Three districts lit, the Big Top brought down, and the Dawn Lamp burns on the clouds.' : 'Three districts lit, and the Dawn Lamp burns on the clouds for the whole city to see.', 4.2);
+        close(true, 'Gotham is lit', bossDown ? 'Three districts lit, the Joker\'s Big Top brought down, and the Bat-Signal burns on the clouds.' : 'Three districts lit, and the Bat-Signal burns on the clouds for the whole city to see.', 4.2);
         return;
       }
       readouts(input);
       if (player.position.y <= STREET) {
         finish(false, 'Lost to the street', lit === 0 ? 'You fell between the towers. Aim at a roof edge and use the hook before you drop too low.' : `You fell between the towers with ${lit} of ${DISTRICTS.length} districts lit.`);
       } else if (health <= 0) {
-        close(false, 'The gas got you', lit === 0 ? 'Laughing too hard to stand, and the city is still dark. Balloons gather when you stop: keep moving.' : `Laughing too hard to stand, with ${lit} of ${DISTRICTS.length} districts lit.`, 1.3);
-        sound.play('giggle');
+        const tally = lit === 0 ? 'and the city is still dark.' : `with ${lit} of ${DISTRICTS.length} districts lit.`;
+        if (lastBlow === 'balloon' || lastBlow === 'gas') {
+          close(false, 'The gas got you', lastBlow === 'balloon' ? `A gas balloon finished you, ${tally} Balloons gather when you stop: keep moving, or hook them first.` : `The laughing gas in the street finished you, ${tally} Stay high and grapple out of it.`, 1.3);
+          sound.play('giggle');
+        } else if (lastBlow === 'torch') {
+          close(false, 'A guard got you', `A torch strike ended the run, ${tally} Dash away when a guard raises a torch.`, 1.3);
+        } else {
+          close(false, 'You ran out of health', `${lastBlow === 'drum' ? 'A drummer\'s shockwave' : lastBlow === 'can' ? 'A thrown gas can' : 'A firework'} took the last of it, ${tally} Keep moving and flash to stun guards.`, 1.3);
+        }
       }
     },
     idle(dt: number) {
@@ -1112,9 +1153,9 @@ function setup(kit: Kit): Game {
 }
 
 export const gameDefinition: GameDefinition = {
-  title: 'Vesper Blackout',
+  title: 'Gotham Blackout',
   tagline: 'Bring the lights back, roof by roof',
-  briefing: 'Doctor Giggle has cut the power to Vesper and hung laughing-gas balloons over its roofs. Glide and grapple to each district\'s fuses, restart its generator, then light the Dawn Lamp. Do not touch the balloons, and do not fall.',
+  briefing: 'The Joker has blacked out Gotham and tied laughing-gas balloons across its skyline. As Batman, glide and grapple to each district\'s fuses, restart its rooftop generator, then reach and light the Bat-Signal. Dodge the balloons and the torch-carrying goons, and do not fall.',
   theme: { accent: '#ffc268', ink: '#f1ece0', surface: '#0b1822' },
   actions: { primary: 'Hook', secondary: 'Flash', jump: 'Jump', dash: 'Dash', use: 'Crank' },
   options: [DIFFICULTY],

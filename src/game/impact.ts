@@ -27,9 +27,17 @@ export class Impact {
 
   constructor(kit: Kit, scene: THREE.Scene) {
     this.calm = kit.reducedMotion;
-    const flat = new THREE.RingGeometry(0.8, 1, 48).rotateX(-Math.PI / 2);
+    // Bright on a line near the rim, and clear on both sides of it.
+    const flat = new THREE.RingGeometry(0.7, 1, 56, 4).rotateX(-Math.PI / 2);
+    const spread = flat.getAttribute('position');
+    const shade = new Float32Array(spread.count * 3);
+    for (let i = 0; i < spread.count; i += 1) {
+      const across = (Math.hypot(spread.getX(i), spread.getZ(i)) - 0.7) / 0.3;
+      shade.fill(across < 0.76 ? Math.pow(Math.max(0, across) / 0.75, 2) : Math.max(0, (1 - across) / 0.25), i * 3, i * 3 + 3);
+    }
+    flat.setAttribute('color', new THREE.BufferAttribute(shade, 3));
     for (let i = 0; i < RINGS; i += 1) {
-      const material = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+      const material = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
       const mesh = new THREE.Mesh(flat, material);
       mesh.visible = false;
       mesh.renderOrder = 6;

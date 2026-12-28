@@ -4,8 +4,9 @@
 import * as THREE from 'three';
 import type { Kit } from '../platform/kit/types';
 import { Pieces } from './geo';
+import { SITES, buildLandmarks } from './landmarks';
 import { COLS, DISTRICTS, PITCH, ROWS, districtOfRow, lotZ, type Plan, type Tower } from './layout';
-import { SIGN_COUNT, facadeTextures, makeRng, metalTextures, roofTextures, signTexture, streetTextures } from './textures';
+import { SIGN_COUNT, facadeTextures, makeRng, metalTextures, roofTextures, signTexture, streetTextures, waterTextures } from './textures';
 
 interface Power { uGen: { value: THREE.Vector2 }; uWave: { value: number }; uTime: { value: number } }
 
@@ -14,7 +15,7 @@ export interface City {
   readonly lit: number[];
   power(district: number): void;
   reset(): void;
-  update(dt: number, time: number): void;
+  update(dt: number, time: number, camera: THREE.Camera): void;
 }
 
 const WAVE_SPEED = 62;
@@ -33,6 +34,8 @@ function powered(material: THREE.MeshStandardMaterial, power: Power, windows: bo
     const candle = windows
       ? 'vec2 pane = floor(vEmissiveMapUv * 8.0);\n  float pick = fract(sin(dot(pane, vec2(12.9898, 78.233))) * 43758.5453);\n  float candle = step(0.982, pick) * (0.3 + 0.08 * sin(uTime * 9.0 + pick * 400.0));'
       : 'float candle = 0.0;';
+    // A bulb a metre from the eye would fill the view with its glow.
+    const close = windows ? '1.0' : 'mix(0.22, 1.0, smoothstep(2.0, 18.0, length(vViewPosition)))';
     shader.fragmentShader = `varying vec3 vCity;\nuniform vec2 uGen;\nuniform float uWave;\nuniform float uTime;\n${shader.fragmentShader}`.replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
@@ -42,7 +45,7 @@ function powered(material: THREE.MeshStandardMaterial, power: Power, windows: bo
   float on = 1.0 - smoothstep(uWave - 10.0, uWave, reach);
   float front = on * (1.0 - smoothstep(0.0, 34.0, uWave - reach));
   float stutter = front > 0.02 ? 0.65 + 0.35 * sin(uTime * 40.0 + floor(vCity.y / 3.6) * 2.1) : 1.0;
-  totalEmissiveRadiance *= max(candle, on * stutter * (1.0 + front * 1.6));
+  totalEmissiveRadiance *= max(candle, on * stutter * (1.0 + front * 1.6)) * ${close};
   }`,
     );
   };
@@ -84,6 +87,21 @@ function clutter(fittings: Pieces, glass: Pieces, tower: Tower): void {
       }
     }
   }
+}
+
+/** What stops a far tower being a box: a narrower top, and on some a spire with a lamp. */
+function crown(walls: Pieces, roofs: Pieces, fittings: Pieces, glass: Pieces, x: number, z: number, w: number, h: number, tint: number, i: number): void {
+  if (i % 4 === 3) return;
+  const r = w * 0.3;
+  const top = h + 6 + (i % 5) * 4;
+  walls.walls(tint, x - r, x + r, z - r, z + r, h, top, 25.6, 28.8, (i % 7) / 8, (i % 3) / 8);
+  roofs.slab(0x9a9fac, x - r, x + r, z - r, z + r, top, 9);
+  fittings.box(PALE, x, h - 0.4, z, w + 1.2, 1.1, w + 1.2, 3).box(PALE, x, top - 0.4, z, r * 2 + 1, 1, r * 2 + 1, 3);
+  if (i % 3 === 0) {
+    fittings.add(new THREE.ConeGeometry(r * 1.1, 11, 4), 0x4c6a6c, { x, y: top + 5.5, z, ry: Math.PI / 4 });
+    fittings.add(new THREE.CylinderGeometry(0.12, 0.3, 12, 6), IRON, { x, y: top + 15, z });
+    glass.add(new THREE.OctahedronGeometry(0.7), 0xff5a3c, { x, y: top + 21, z });
+  } else if (i % 3 === 1) fittings.add(new THREE.CylinderGeometry(3.2, 3.4, 5, 14), 0x9a6b48, { x: x + r * 0.2, y: top + 3.4, z }).add(new THREE.ConeGeometry(3.7, 2.2, 14), 0x3f4b57, { x: x + r * 0.2, y: top + 7, z });
 }
 
 export function buildCity(kit: Kit, scene: THREE.Scene, plan: Plan): City {
@@ -188,8 +206,11 @@ export function buildCity(kit: Kit, scene: THREE.Scene, plan: Plan): City {
       const w = 20 + rand() * 26;
       const h = 14 + rand() * (34 + district * 16);
       const style = rand() < 0.5 ? 0 : 1;
+      // Room for the landmarks, and for a view of them.
+      if (SITES.some((site) => Math.hypot(site.x - x, site.z - z) < site.clear)) continue;
       walls[style].walls(WALLS[district][i % 4], x - w / 2, x + w / 2, z - w / 2, z + w / 2, 0, h, 25.6, 28.8, (i % 8) / 8, (i % 5) / 8);
       roofs.slab(0x9a9fac, x - w / 2, x + w / 2, z - w / 2, z + w / 2, h, 9);
+      crown(walls[style], roofs, fittings, glass, x, z, w, h, WALLS[district][(i + 1) % 4], i);
     }
     if (district === 2) for (let i = 0; i < 24; i += 1) {
       const x = (i - 11.5) * 34;
@@ -198,6 +219,7 @@ export function buildCity(kit: Kit, scene: THREE.Scene, plan: Plan): City {
       const h = 30 + rand() * 60;
       walls[i % 2].walls(WALLS[2][i % 4], x - w / 2, x + w / 2, z - w / 2, z + w / 2, 0, h, 25.6, 28.8, (i % 8) / 8, (i % 5) / 8);
       roofs.slab(0x9a9fac, x - w / 2, x + w / 2, z - w / 2, z + w / 2, h, 9);
+      crown(walls[i % 2], roofs, fittings, glass, x, z, w, h, WALLS[2][(i + 1) % 4], i);
     }
 
     facades.forEach((maps, style) => {
@@ -226,10 +248,19 @@ export function buildCity(kit: Kit, scene: THREE.Scene, plan: Plan): City {
     place(ground.build(), streetMaterial, false);
   });
 
-  // The bay the city stands in.
-  const bay = new THREE.Mesh(new THREE.CircleGeometry(1100, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1b2c3c, bumpMap: roof.bump, bumpScale: 0.5, roughness: 0.22, metalness: 0.1 }));
+  // The bay the city stands in, moving a little.
+  const water = waterTextures(kit, 67);
+  for (const map of [water.map, water.bump]) map.repeat.set(90, 90);
+  const bay = new THREE.Mesh(new THREE.CircleGeometry(1100, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x2a4256, map: water.map, bumpMap: water.bump, bumpScale: 2.2, roughness: 0.3, metalness: 0.15 }));
   bay.position.y = -0.4;
   scene.add(bay);
+
+  const bulbs = powers.map((power, i) => {
+    const material = new THREE.MeshStandardMaterial({ color: 0x8a7a66, map: metal.map, bumpMap: metal.bump, bumpScale: 0.1, roughness: 0.25, emissive: [0xffb45e, 0xff5a3a, 0xffd89a][i], emissiveIntensity: 3.4, vertexColors: true });
+    powered(material, power, false);
+    return material;
+  });
+  const landmarks = buildLandmarks(kit, scene, { solid: fittingMaterial, bulbs, wait(material, district) { powered(material, powers[district], false); return material; } });
 
   return {
     lit,
@@ -237,12 +268,15 @@ export function buildCity(kit: Kit, scene: THREE.Scene, plan: Plan): City {
     reset() {
       powers.forEach((power, i) => { power.uWave.value = 0; lit[i] = 0; running[i] = false; });
     },
-    update(dt, time) {
+    update(dt, time, camera) {
+      water.map.offset.set(time * 0.006, time * 0.004);
+      water.bump.offset.copy(water.map.offset);
       powers.forEach((power, i) => {
         power.uTime.value = time;
         if (running[i]) power.uWave.value = Math.min(WAVE_END, power.uWave.value + dt * WAVE_SPEED * (1 + power.uWave.value / 160));
         lit[i] = Math.min(1, power.uWave.value / 180);
       });
+      landmarks.update(dt, time, lit, camera);
     },
   };
 }

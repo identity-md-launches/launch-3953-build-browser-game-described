@@ -7,10 +7,11 @@
 import * as THREE from 'three';
 import type { Kit } from '../platform/kit/types';
 import { sight } from './aim';
+import { softBeam } from './beams';
 import { Pieces } from './geo';
 import type { Plan } from './layout';
 import type { Particles } from './particles';
-import { beamTexture, clothTextures, metalTextures } from './textures';
+import { beamTexture, clothTextures, glowTexture, metalTextures } from './textures';
 
 export interface Ship {
   boss: boolean;
@@ -20,6 +21,8 @@ export interface Ship {
   screw: THREE.Mesh;
   lens: THREE.Mesh;
   lensMaterial: THREE.MeshStandardMaterial;
+  /** The glow round the lamp, there at every quality. */
+  halo: THREE.Sprite;
   cone: THREE.Mesh;
   coneMaterial: THREE.MeshBasicMaterial;
   position: THREE.Vector3;
@@ -124,6 +127,7 @@ export class Glares {
     const windowMaterial = new THREE.MeshStandardMaterial({ color: 0xffd9a0, map: metal.map, emissive: 0x7dffb0, emissiveIntensity: 1.8, roughness: 0.3 });
     const coneGeometry = new THREE.ConeGeometry(Math.tan(HALF) * BEAM, BEAM, 26, 1, true).translate(0, -BEAM / 2, 0).rotateX(-Math.PI / 2);
     const beamMap = beamTexture(kit);
+    const haloMap = glowTexture(kit);
     const skin = hullTexture(kit, '#7c3f63', '#e8d9bb');
     const bossSkin = hullTexture(kit, '#a8382f', '#f0dfae');
 
@@ -139,19 +143,22 @@ export class Glares {
       const lensMaterial = new THREE.MeshStandardMaterial({ color: 0xfff2d0, map: metal.map, roughness: 0.1, emissive: 0xffe9b8, emissiveIntensity: 5 });
       const lens = new THREE.Mesh(new THREE.SphereGeometry(0.58, 18, 12), lensMaterial);
       lens.position.set(0, -3.5, 2.65);
-      group.add(hull, body, screw, lens, new THREE.Mesh(windowGeometry, windowMaterial));
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloMap, color: 0xffe2a8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+      halo.position.set(0, -3.7, 3.4);
+      halo.scale.setScalar(5.5);
+      group.add(halo, hull, body, screw, lens, new THREE.Mesh(windowGeometry, windowMaterial));
       hull.castShadow = true;
       body.castShadow = true;
       group.scale.setScalar(size);
       group.visible = false;
-      const coneMaterial = new THREE.MeshBasicMaterial({ map: beamMap, color: 0xfff0c8, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+      const coneMaterial = softBeam(new THREE.MeshBasicMaterial({ map: beamMap, color: 0xfff0c8, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), 1.5, 14);
       const cone = new THREE.Mesh(coneGeometry, coneMaterial);
       cone.renderOrder = 4;
       cone.visible = false;
       cone.frustumCulled = false;
       scene.add(group, cone);
       this.ships.push({
-        boss, size, state: 'away', group, screw, lens, lensMaterial, cone, coneMaterial, position: new THREE.Vector3(0, 200, 0), velocity: new THREE.Vector3(), lamp: new THREE.Vector3(),
+        boss, size, state: 'away', group, screw, lens, lensMaterial, halo, cone, coneMaterial, position: new THREE.Vector3(0, 200, 0), velocity: new THREE.Vector3(), lamp: new THREE.Vector3(),
         aim: new THREE.Vector3(), facing: 0, phase: i * 2.1, hearts: 0, lock: 0, locked: false, dark: 0, reload: 0, shed: 0, jolt: 0,
       });
     }
@@ -207,6 +214,13 @@ export class Glares {
   get boss(): Ship | null {
     const ship = this.ships[SMALL];
     return ship.state === 'hunting' ? ship : null;
+  }
+
+  /** 0 to 1: how near the closest engine is. */
+  drone(at: THREE.Vector3): number {
+    let most = 0;
+    for (const ship of this.ships) if (ship.state !== 'away') most = Math.max(most, 1 - ship.position.distanceTo(at) / (ship.boss ? 110 : 70));
+    return most;
   }
 
   get flying(): number {
@@ -312,6 +326,7 @@ export class Glares {
       ship.dark = Math.max(0, ship.dark - dt);
       const lit = ship.dark <= 0 && ship.state === 'hunting';
       ship.lensMaterial.emissiveIntensity += ((lit ? (ship.locked ? 8 : 5) : 0.05) - ship.lensMaterial.emissiveIntensity) * Math.min(1, dt * 9);
+      ship.halo.material.opacity = Math.min(0.6, ship.lensMaterial.emissiveIntensity * 0.1);
       ship.lensMaterial.emissive.setHex(ship.locked ? 0xff8a5c : 0xffe9b8);
       if (!lit) {
         if (ship.dark > 0 && Math.random() < dt * 22) this.particles.emit({ x: ship.lamp.x, y: ship.lamp.y, z: ship.lamp.z, vx: (Math.random() - 0.5) * 3, vy: 0.5, vz: (Math.random() - 0.5) * 3, life: 0.8, size: 0.16, r: 2.2, g: 1.4, b: 0.6, lift: -7 });
@@ -330,7 +345,7 @@ export class Glares {
       ship.cone.visible = true;
       ship.cone.position.copy(ship.lamp);
       ship.cone.quaternion.setFromUnitVectors(this.forward, this.beam);
-      ship.coneMaterial.opacity = ship.locked ? 0.24 : 0.2 + ship.lock * 0.05;
+      ship.coneMaterial.opacity = ship.locked ? 0.46 : 0.38 + ship.lock * 0.08;
       ship.coneMaterial.color.setHex(ship.locked ? 0xff9468 : 0xfff0c8);
 
       if (chest) {
@@ -361,7 +376,7 @@ export class Glares {
       this.light.target.position.copy(closest.aim);
       this.light.target.updateMatrixWorld();
       this.light.color.setHex(closest.locked ? 0xffa87c : 0xfff0c8);
-      this.light.intensity = closest.locked ? 300 : 230;
+      this.light.intensity = closest.locked ? 190 : 170;
     } else this.light.intensity = 0;
 
     for (const rocket of this.rockets) {
@@ -394,6 +409,7 @@ export class Glares {
     ship.group.position.copy(ship.position);
     ship.group.rotation.set(Math.min(0.9, -ship.velocity.y * 0.05), ship.facing, Math.sin(ship.facing * 2) * 0.3, 'YXZ');
     ship.lensMaterial.emissiveIntensity = 0.05;
+    ship.halo.material.opacity = 0;
     for (let i = 0; i < 4; i += 1) {
       const s = ship.size * 2;
       this.particles.emit({ x: ship.position.x + (Math.random() - 0.5) * s * 2, y: ship.position.y + (Math.random() - 0.5) * s, z: ship.position.z + (Math.random() - 0.5) * s * 2, vx: 0, vy: 3, vz: 0, life: 0.9, size: 0.9 * ship.size, r: 1.5, g: 0.6, b: 0.18 });

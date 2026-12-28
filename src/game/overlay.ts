@@ -124,6 +124,11 @@ export function drawOverlay(canvas: HTMLCanvasElement, layout: HudLayout, state:
     fieldRight = room.shape === 'side' ? room.clear.r : w;
     fieldBottom = Math.max(fieldTop + 60, room.clear.b);
   }
+  // On a narrow window a long objective reaches the middle: the strip gives way, and goes under it if it must.
+  if (!phone && layout.objective) {
+    const beside = (w / 2 - layout.objective.right - 14) * 2;
+    if (beside >= 200) stripWidth = Math.min(stripWidth, beside); else top = layout.objective.bottom + 20;
+  }
   ctx.font = FONT;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -339,8 +344,11 @@ export function drawOverlay(canvas: HTMLCanvasElement, layout: HudLayout, state:
     const half = ctx.measureText(word.text).width / 2 + 4;
     const across = view.x / (depth * tanHalf * camera.aspect);
     if (Math.abs(across) > 1.1) continue;
-    const sx = Math.max(fieldLeft + half + 8, Math.min(fieldRight - half - 8, w / 2 + across * (w / 2)));
-    const sy = Math.max(fieldTop + 44, Math.min(fieldBottom - (phone ? 16 : 130), h / 2 - (view.y / (depth * tanHalf)) * (h / 2)));
+    // Inside the part of the view the kit leaves alone, whatever the shape, and under the compass.
+    const wordsTop = Math.max(fieldTop, layout.free.top, top + 24) + 14;
+    const wordsBottom = Math.min(phone ? fieldBottom : h - 130, layout.free.bottom) - 16;
+    const sx = Math.max(Math.max(fieldLeft, layout.free.left) + half + 8, Math.min(Math.min(fieldRight, layout.free.right) - half - 8, w / 2 + across * (w / 2)));
+    const sy = Math.max(wordsTop, Math.min(wordsBottom, h / 2 - (view.y / (depth * tanHalf)) * (h / 2)));
     ctx.globalAlpha = Math.min(1, word.age * 12) * Math.min(1, (1.3 - word.age) * 3);
     ctx.lineWidth = 4;
     ctx.lineJoin = 'round';

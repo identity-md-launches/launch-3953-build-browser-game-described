@@ -1,10 +1,12 @@
 // Every sound is made here from oscillators and noise: the wind that rises with
-// speed, a slow string-and-bass theme that fills out as districts light up, the
-// hum of the generators, and each effect. Everything connects to the kit's
-// output, so volume and pause just work.
+// speed, the rain, the gas, the engines overhead, the city that wakes with the
+// lights, the hum of the generators, and each effect, placed left or right of
+// the view and quieter with distance. The music is in score.ts. Everything goes
+// through one limiter into the kit's output, so volume and pause just work.
 import type { Kit } from '../platform/kit/types';
+import { createScore, semitone } from './score';
 
-export type SoundName = 'jump' | 'land' | 'open' | 'fold' | 'dash' | 'fire' | 'refused' | 'arrive' | 'pop' | 'giggle' | 'loosed' | 'noticed' | 'throw' | 'burst' | 'hurt' | 'down' | 'power' | 'step' | 'ready' | 'win' | 'lose' | 'skim' | 'flash' | 'clang' | 'beat' | 'spotted' | 'rocket' | 'boom' | 'fuse' | 'shot' | 'crash' | 'drop' | 'full' | 'cough';
+export type SoundName = 'jump' | 'land' | 'open' | 'fold' | 'dash' | 'fire' | 'refused' | 'arrive' | 'pop' | 'giggle' | 'loosed' | 'noticed' | 'throw' | 'burst' | 'hurt' | 'down' | 'power' | 'step' | 'ready' | 'win' | 'lose' | 'skim' | 'flash' | 'clang' | 'beat' | 'spotted' | 'rocket' | 'boom' | 'fuse' | 'shot' | 'crash' | 'drop' | 'full' | 'cough' | 'thunder' | 'flutter' | 'firework';
 
 export interface SoundState {
   /** 0 to 1: how much of the city is lit. */
@@ -18,27 +20,45 @@ export interface SoundState {
   danger: number;
   /** 0 to 1: a stand at a generator, a Glare on the player, the Big Top. Brings the drums in. */
   peak: number;
+  /** 0 to 1: how hard it rains; how near the gas is below; how near an airship's engine is; the morning after a win. */
+  rain: number;
+  gas: number;
+  drone: number;
+  dawn: number;
+  health: number;
+  /** Whether a run is being played. */
+  playing: boolean;
 }
+
+export interface Spot { x: number; y: number; z: number }
 
 export interface Sound {
   update(dt: number, state: SoundState): void;
-  play(name: SoundName, strength?: number): void;
+  /** at: where it happens, for its side and its distance. Left out, it is at the player. */
+  play(name: SoundName, strength?: number, at?: Spot): void;
+  /** Where the ears are, and which way is right. */
+  listen(at: Spot, rightX: number, rightZ: number): void;
   /** The rising whine while a generator is cranked. 0 stops it. */
   crank(progress: number): void;
 }
 
-const ROOT = 98;
-const semitone = (n: number): number => ROOT * Math.pow(2, n / 12);
-// Six slow chords, each three voices and a bass, in steps from the root.
-const CHORDS: number[][] = [[0, 7, 15], [3, 10, 14], [-4, 8, 12], [-2, 5, 14], [0, 8, 15], [-5, 7, 11]];
-const BASS = [-12, -9, -16, -14, -12, -17];
-const LEAD = [24, 22, 19, 15, 26, 27, 19, 17];
-
 export function createSound(kit: Kit): Sound {
   const { ctx, out } = kit.audio;
+  // One limiter over everything, so a crash on top of thunder on top of drums stays clean.
+  const limit = ctx.createDynamicsCompressor();
+  limit.threshold.value = -14;
+  limit.knee.value = 10;
+  limit.ratio.value = 9;
+  limit.attack.value = 0.004;
+  limit.release.value = 0.22;
+  const master = ctx.createGain();
+  master.gain.value = 0.72;
+  limit.connect(master).connect(out);
   const dry = ctx.createGain();
   dry.gain.value = 0.9;
-  dry.connect(out);
+  dry.connect(limit);
+  /** Where the next notes go: straight ahead, or through a panner for something with a place. */
+  let place: AudioNode = dry;
 
   // A generated space: decaying noise.
   const impulse = ctx.createBuffer(2, Math.floor(ctx.sampleRate * 2.1), ctx.sampleRate);
@@ -50,7 +70,7 @@ export function createSound(kit: Kit): Sound {
   reverb.buffer = impulse;
   const wet = ctx.createGain();
   wet.gain.value = 0.3;
-  reverb.connect(wet).connect(out);
+  reverb.connect(wet).connect(limit);
   const send = ctx.createGain();
   send.connect(reverb);
 
@@ -81,24 +101,36 @@ export function createSound(kit: Kit): Sound {
   whistleGain.gain.value = 0;
   noiseLoop().connect(whistleFilter).connect(whistleGain).connect(dry);
 
-  // Strings: three voices of two detuned saws, through a filter that opens as the city lights up.
-  const padFilter = ctx.createBiquadFilter();
-  padFilter.type = 'lowpass';
-  padFilter.frequency.value = 420;
-  padFilter.Q.value = 0.6;
-  const padGain = ctx.createGain();
-  padGain.gain.value = 0;
-  padFilter.connect(padGain).connect(dry);
-  padGain.connect(send);
-  const voices: OscillatorNode[][] = CHORDS[0].map((note) => [-7, 7].map((cents) => {
+  // Rain: a bright wash, and a low patter where it meets the tar.
+  const bed = (kind: BiquadFilterType, frequency: number, q: number): { gain: GainNode; filter: BiquadFilterNode } => {
+    const filter = ctx.createBiquadFilter();
+    filter.type = kind;
+    filter.frequency.value = frequency;
+    filter.Q.value = q;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    noiseLoop().connect(filter).connect(gain).connect(dry);
+    return { gain, filter };
+  };
+  const wash = bed('highpass', 3600, 0.4);
+  const patter = bed('bandpass', 950, 0.8);
+  const hiss = bed('bandpass', 5200, 1.6);
+  // The city awake: tyres and voices, far down.
+  const murmur = bed('lowpass', 260, 0.5);
+  // An airship's engine: two flat reeds beating against each other.
+  const engine = ctx.createGain();
+  engine.gain.value = 0;
+  const engineFilter = ctx.createBiquadFilter();
+  engineFilter.type = 'lowpass';
+  engineFilter.frequency.value = 320;
+  engineFilter.connect(engine).connect(dry);
+  for (const frequency of [61, 64.5, 122.6]) {
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
-    osc.frequency.value = semitone(note);
-    osc.detune.value = cents;
-    osc.connect(padFilter);
+    osc.frequency.value = frequency;
+    osc.connect(engineFilter);
     osc.start();
-    return osc;
-  }));
+  }
 
   // The generators: mains hum and its harmonics.
   const humGain = ctx.createGain();
@@ -141,7 +173,7 @@ export function createSound(kit: Kit): Sound {
     gain.gain.setValueAtTime(0.0001, start);
     gain.gain.exponentialRampToValueAtTime(peak, start + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-    osc.connect(gain).connect(dry);
+    osc.connect(gain).connect(place);
     finishNote(gain, echo);
     osc.start(start);
     osc.stop(start + length + 0.05);
@@ -159,7 +191,7 @@ export function createSound(kit: Kit): Sound {
     gain.gain.setValueAtTime(0.0001, start);
     gain.gain.exponentialRampToValueAtTime(peak, start + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-    node.connect(filter).connect(gain).connect(dry);
+    node.connect(filter).connect(gain).connect(place);
     finishNote(gain, echo);
     node.start(start, Math.random());
     node.stop(start + length + 0.05);
@@ -173,11 +205,12 @@ export function createSound(kit: Kit): Sound {
     }
   };
 
-  let chord = 0;
-  let chordAt = 0;
-  let beat = 0;
-  let beatAt = 0;
+  const score = createScore(ctx, dry, send, { tone, hush });
+  const ears = { x: 0, y: 0, z: 0, rightX: 1, rightZ: 0 };
   let clock = 0;
+  let drip = 1;
+  let pulse = 0;
+  let far = 12;
 
   return {
     update(dt, state) {
@@ -187,41 +220,35 @@ export function createSound(kit: Kit): Sound {
       windGain.gain.setTargetAtTime(0.07 + Math.sin(clock * 0.33) * 0.025 + state.rush * 0.32, now, 0.12);
       whistleFilter.frequency.setTargetAtTime(800 + state.rush * 1500, now, 0.15);
       whistleGain.gain.setTargetAtTime(Math.max(0, state.rush - 0.35) * 0.16, now, 0.12);
-      padFilter.frequency.setTargetAtTime(380 + state.lit * 1500 + state.danger * 300, now, 0.8);
-      padGain.gain.setTargetAtTime(0.034 + state.lit * 0.022, now, 1.2);
       humGain.gain.setTargetAtTime(state.hum * (state.running ? 0.26 : 0.07), now, 0.2);
       humTones.forEach((osc, i) => osc.frequency.setTargetAtTime(humPitch[i] * (state.running ? 1.12 : 1), now, 0.6));
 
-      if (now >= chordAt) {
-        chordAt = now + 6.4;
-        chord = (chord + 1) % CHORDS.length;
-        voices.forEach((pair, v) => pair.forEach((osc) => osc.frequency.setTargetAtTime(semitone(CHORDS[chord][v]), now, 0.7)));
+      wash.gain.gain.setTargetAtTime(state.rain * (0.05 + Math.sin(clock * 0.4) * 0.008), now, 0.5);
+      patter.gain.gain.setTargetAtTime(state.rain * 0.06, now, 0.5);
+      hiss.gain.gain.setTargetAtTime(state.gas * state.gas * 0.06, now, 0.3);
+      murmur.gain.gain.setTargetAtTime(state.lit * (0.12 + Math.sin(clock * 0.27) * 0.03), now, 0.8);
+      engine.gain.setTargetAtTime(Math.max(0, state.drone) * 0.16 * (0.85 + Math.sin(clock * 7) * 0.15), now, 0.15);
+
+      place = dry;
+      // Gutters, dripping.
+      drip -= dt;
+      if (drip <= 0) {
+        drip = 0.15 + Math.random() * 0.9;
+        if (state.rain > 0.1 || Math.random() < 0.15) { const f = 900 + Math.random() * 1500; tone('sine', f, f * 1.5, now, 0.06, 0.012 + Math.random() * 0.012, 0.9, 0.003); }
       }
-      // The pulse of the run: bass and ticking hats, quicker to fill in when trouble is near.
-      const tense = state.danger > 0.25;
-      if (beatAt < now - 1) beatAt = now;
-      while (beatAt < now + 0.12) {
-        const place = beat % 16;
-        const root = semitone(BASS[chord]);
-        if (place === 0 || place === 6 || place === 10) tone('triangle', root, root, beatAt, 0.42, 0.15, 0.1, 0.012);
-        if (tense && (place === 3 || place === 13)) tone('triangle', root * 1.5, root * 1.5, beatAt, 0.24, 0.1, 0.1, 0.01);
-        if (place % 4 === 2 || (tense && place % 2 === 1)) hush('highpass', 6800, 6800, beatAt, 0.045, 0.018 + state.danger * 0.02, 0.1, 0.002);
-        if (state.lit > 0.2 && (place === 4 || place === 12)) hush('bandpass', 1900, 1500, beatAt, 0.13, 0.05, 0.4, 0.002);
-        // The stand: toms and a climbing figure that only play while it lasts.
-        if (state.peak > 0.15) {
-          if (place % 4 === 0 || place === 7 || place === 11 || place === 14) tone('sine', place % 8 === 0 ? 96 : 128, 48, beatAt, 0.2, 0.2 * state.peak, 0.15, 0.003);
-          if (place % 4 === 0) hush('bandpass', 1700, 1200, beatAt, 0.1, 0.07 * state.peak, 0.3, 0.002);
-          const climb = semitone(CHORDS[chord][place % 3] + 12 + (place > 7 ? 12 : 0));
-          if (place % 2 === 0) tone('sawtooth', climb, climb, beatAt, 0.16, 0.026 * state.peak, 0.4, 0.008);
-        }
-        // A muted horn line, more of it with each district.
-        if (Math.random() < 0.05 + state.lit * 0.17 && place % 2 === 0) {
-          const note = semitone(LEAD[(beat * 5 + chord * 3) % LEAD.length] - (state.lit > 0.5 ? 0 : 12));
-          tone('triangle', note, note, beatAt, 0.85, 0.028 + state.lit * 0.018, 0.9, 0.05);
-        }
-        beat += 1;
-        beatAt += 0.2;
+      // Now and then something a long way off: a ferry on the bay, or a tram bell once there is power.
+      far -= dt;
+      if (far <= 0) {
+        far = 17 + Math.random() * 18;
+        if (state.lit > 0.4 && Math.random() < 0.6) [0, 0.34].forEach((wait) => tone('sine', 1318, 1312, now + wait, 0.9, 0.018, 1, 0.003));
+        else [0, 0.02].forEach((wait, i) => tone('sawtooth', 73 + i * 37, 72 + i * 36.5, now + wait, 2.6, 0.03, 1, 0.5));
       }
+      // A heart, when there is not much left of it.
+      if (state.playing && state.health < 0.34) {
+        pulse -= dt;
+        if (pulse <= 0) { pulse = 0.62 + state.health; tone('sine', 62, 40, now, 0.14, 0.34, 0, 0.006); tone('sine', 56, 38, now + 0.17, 0.13, 0.22, 0, 0.006); }
+      } else pulse = 0;
+      score.update(now, state);
     },
     crank(progress) {
       const now = ctx.currentTime;
@@ -229,13 +256,29 @@ export function createSound(kit: Kit): Sound {
       whine.frequency.setTargetAtTime(60 + progress * 260 + Math.sin(clock * 22) * 6, now, 0.05);
       whineFilter.frequency.setTargetAtTime(400 + progress * 1800, now, 0.05);
     },
-    play(name, strength = 1) {
+    listen(at, rightX, rightZ) { ears.x = at.x; ears.y = at.y; ears.z = at.z; ears.rightX = rightX; ears.rightZ = rightZ; },
+    play(name, strength = 1, at) {
       const now = ctx.currentTime + 0.004;
+      place = dry;
+      if (at) {
+        const dx = at.x - ears.x;
+        const dz = at.z - ears.z;
+        const away = Math.hypot(dx, at.y - ears.y, dz);
+        const side = ctx.createStereoPanner();
+        side.pan.value = away < 1 ? 0 : Math.max(-0.85, Math.min(0.85, ((dx * ears.rightX + dz * ears.rightZ) / away) * Math.min(1, away / 8)));
+        const level = ctx.createGain();
+        // Full within reach of the camera, half at about thirty metres.
+        level.gain.value = 1 / (1 + Math.pow(Math.max(0, away - 9) / 22, 1.4));
+        level.connect(side).connect(dry);
+        place = level;
+      }
       if (name === 'jump') {
         hush('bandpass', 500, 1300, now, 0.14, 0.12, 0.1);
         tone('sine', 190, 300, now, 0.12, 0.06, 0);
       } else if (name === 'step') {
-        hush('lowpass', 620 + Math.random() * 260, 200, now, 0.06, 0.09 * strength, 0.05, 0.003);
+        hush('lowpass', 620 + Math.random() * 260, 200, now, 0.06, 0.13 * strength, 0.05, 0.003);
+        // Wet boots.
+        hush('bandpass', 2600 + Math.random() * 900, 1700, now + 0.012, 0.05, 0.05 * strength, 0.1, 0.006, 1.2);
       } else if (name === 'land') {
         tone('sine', 110, 42, now, 0.2, 0.1 + 0.28 * strength, 0.1);
         hush('lowpass', 900, 160, now, 0.18, 0.1 + 0.25 * strength, 0.15, 0.004);
@@ -329,6 +372,17 @@ export function createSound(kit: Kit): Sound {
       } else if (name === 'cough') {
         hush('bandpass', 520, 260, now, 0.16, 0.42, 0.2, 0.01, 1.6);
         hush('bandpass', 460, 220, now + 0.2, 0.18, 0.36, 0.2, 0.01, 1.6);
+      } else if (name === 'thunder') {
+        hush('lowpass', 170, 60, now, 3.4, 0.75 * strength, 0.7, 0.25, 0.4);
+        hush('lowpass', 420, 90, now + 0.12, 1.1, 0.34 * strength, 0.6, 0.05, 0.4);
+        for (let i = 0; i < 4; i += 1) hush('lowpass', 240, 70, now + 0.5 + Math.random() * 1.7, 0.7, 0.32 * strength, 0.7, 0.1, 0.5);
+      } else if (name === 'flutter') {
+        for (let i = 0; i < 15; i += 1) hush('bandpass', 900 + Math.random() * 900, 600, now + i * 0.055 + Math.random() * 0.03, 0.045, 0.2 * (1 - i / 17), 0.25, 0.008, 1.1);
+        for (let i = 0; i < 3; i += 1) tone('sine', 430 + Math.random() * 60, 350, now + 0.1 + i * 0.2, 0.13, 0.03, 0.3, 0.02);
+      } else if (name === 'firework') {
+        tone('sine', 120, 40, now, 0.5, 0.3 * strength, 0.6, 0.004);
+        hush('lowpass', 1800, 200, now, 0.6, 0.34 * strength, 0.8, 0.004);
+        for (let i = 0; i < 9; i += 1) hush('highpass', 5200, 7400, now + 0.25 + Math.random() * 0.8, 0.04, 0.09 * strength, 0.5, 0.001);
       } else if (name === 'win') {
         [0, 4, 7, 12, 16, 19, 24, 28].forEach((n, i) => tone('triangle', semitone(n + 12), semitone(n + 12), now + i * 0.13, 2.6, 0.11, 1, 0.02));
         [0, 7, 12, 16].forEach((n) => tone('sawtooth', semitone(n), semitone(n), now + 1.1, 3.6, 0.05, 1, 0.35));

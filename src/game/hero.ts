@@ -46,7 +46,7 @@ const SCARF = 9;
 export function buildHero(kit: Kit): Hero {
   const cloth = clothTextures(kit, 21);
   const material = new THREE.MeshStandardMaterial({ map: cloth.map, bumpMap: cloth.bump, bumpScale: 0.7, roughness: 0.74, metalness: 0.05, vertexColors: true });
-  const shiny = new THREE.MeshStandardMaterial({ map: cloth.map, roughness: 0.28, metalness: 0.75, vertexColors: true });
+  const shiny = new THREE.MeshStandardMaterial({ map: cloth.map, bumpMap: cloth.bump, bumpScale: 0.15, roughness: 0.28, metalness: 0.75, vertexColors: true });
   const lens = new THREE.MeshStandardMaterial({ color: 0xffb454, bumpMap: cloth.bump, bumpScale: 0.05, roughness: 0.1, emissive: 0xffa43c, emissiveIntensity: 1.5 });
   const sail = new THREE.MeshStandardMaterial({ map: sailTexture(kit), bumpMap: cloth.bump, bumpScale: 0.6, roughness: 0.66, side: THREE.DoubleSide, emissive: 0x50281c, emissiveIntensity: 0.55 });
   const solid = (geometry: THREE.BufferGeometry, look: THREE.Material = material): THREE.Mesh => {

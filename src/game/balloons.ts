@@ -98,7 +98,7 @@ export class Balloons {
     const count = this.all.length;
     const cloth = clothTextures(kit, 63);
     const skin = balloonTexture(kit);
-    const shell = new THREE.SphereGeometry(BALLOON_RADIUS, 22, 16);
+    const shell = new THREE.SphereGeometry(BALLOON_RADIUS, 18, 12);
     this.shells = new THREE.InstancedMesh(shell, new THREE.MeshStandardMaterial({ map: skin, bumpMap: cloth.bump, bumpScale: 0.12, roughness: 0.22, metalness: 0, emissive: 0xffffff, emissiveMap: skin, emissiveIntensity: 0.16 }), count);
     this.knots = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.22, 0.62, 10).translate(0, -BALLOON_RADIUS - 0.42, 0), new THREE.MeshStandardMaterial({ color: 0xc58b3d, bumpMap: cloth.bump, roughness: 0.35, metalness: 0.7 }), count);
     this.strings = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.025, 0.025, 1, 5).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0xd8cfb8, map: cloth.map, roughness: 0.9 }), count);

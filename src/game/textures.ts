@@ -259,14 +259,15 @@ export function roofTextures(kit: Kit, seed: number): { map: THREE.CanvasTexture
   for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) {
     const i = y * size + x;
     const seam = x % 128 < 4 || (y + (Math.floor(x / 128) % 2) * 128) % 256 < 4 ? 1 : 0;
-    const puddle = Math.min(1, Math.max(0, (wet[i] - 0.56) * 9));
+    const shore = Math.min(1, Math.max(0, (wet[i] - 0.5) * 7.5));
+    const puddle = shore * shore * (3 - 2 * shore);
     const shade = (0.62 + (body[i] - 0.5) * 0.7 + (grain[i] - 0.5) * 0.28) * (1 - seam * 0.35) * (1 - puddle * 0.45);
     image.data[i * 4] = Math.min(255, 128 * shade);
     image.data[i * 4 + 1] = Math.min(255, 136 * shade);
     image.data[i * 4 + 2] = Math.min(255, 150 * shade);
     image.data[i * 4 + 3] = 255;
-    height[i] = 0.45 + ((grain[i] - 0.5) * 0.7 + (body[i] - 0.5) * 0.3) * (1 - puddle) + seam * 0.3;
-    shine[i] = 0.95 - puddle * 0.82;
+    height[i] = 0.5 + ((grain[i] - 0.5) * 0.6 + (body[i] - 0.5) * 0.2 + seam * 0.26) * (1 - puddle);
+    shine[i] = 0.86 - (body[i] - 0.5) * 0.3 - puddle * 0.58;
   }
   ctx.putImageData(image, 0, 0);
   return { map: finish(canvas, true, true), bump: reliefFrom(kit, size, height), rough: reliefFrom(kit, size, shine) };
@@ -430,6 +431,43 @@ export function beamTexture(kit: Kit): THREE.CanvasTexture {
   ctx.fillStyle = fade;
   ctx.fillRect(0, 0, 8, 256);
   return finish(canvas, false, true);
+}
+
+/** A great lamp's lens: rings of cut glass round a clear middle. */
+export function lensTexture(kit: Kit): THREE.CanvasTexture {
+  const canvas = kit.canvas2d(256, 256);
+  const ctx = context(canvas);
+  ctx.fillStyle = '#8fa3ad';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 9; i > 0; i -= 1) {
+    const r = 128 * Math.sqrt(i / 9);
+    const ring = ctx.createRadialGradient(128, 128, r * 0.8, 128, 128, r);
+    ring.addColorStop(0, '#eef6f8');
+    ring.addColorStop(0.86, '#a9c0ca');
+    ring.addColorStop(1, '#4d626e');
+    ctx.fillStyle = ring;
+    ctx.beginPath(); ctx.arc(128, 128, r, 0, Math.PI * 2); ctx.fill();
+  }
+  return finish(canvas, false, true);
+}
+
+/** Small crossing waves for the bay, as relief and as the shade between them. */
+export function waterTextures(kit: Kit, seed: number): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+  const size = 256;
+  const slow = fbmField(size, 4, 4, seed);
+  const quick = fbmField(size, 16, 3, seed + 5);
+  const height = new Float32Array(size * size);
+  const canvas = kit.canvas2d(size, size);
+  const ctx = context(canvas);
+  const image = ctx.createImageData(size, size);
+  for (let i = 0; i < height.length; i += 1) {
+    const crest = 1 - Math.abs(slow[i] * 2 - 1);
+    height[i] = crest * 0.6 + (1 - Math.abs(quick[i] * 2 - 1)) * 0.4;
+    const v = 120 + height[i] * 130;
+    image.data[i * 4] = v * 0.86; image.data[i * 4 + 1] = v * 0.95; image.data[i * 4 + 2] = v; image.data[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  return { map: finish(canvas, true, true), bump: reliefFrom(kit, size, height) };
 }
 
 /** The Dawn Lamp's mark: a half sun over three waves. */

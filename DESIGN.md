@@ -16,6 +16,8 @@ described: gliding, grappling, three generators, gas balloons, torch patrols, an
 - **The Glares**, small striped airships with a searchlight, and **the Big Top**, a red one nearly three
   times the size.
 - **The Dawn Lamp**, the goal: a searchlight that throws a half sun over waves onto the clouds.
+- **Three landmarks**, one for each district, asleep until its power is back: the great wheel at
+  Dockside, the three smoking stacks of the Copperworks, and the clock on Crown Hill.
 
 ## How it plays
 
@@ -53,6 +55,21 @@ and the gas. Crown Hill brings two Glares and larger drops. The Big Top over the
 | Drum beats in a row | 1 | 1 | 2 |
 | Score | 1 | 0.75 | 1.5 |
 
+## The night, and how it changes
+
+The run has one arc, and the picture and the sound both follow it (`warm` in `src/game/index.ts`).
+
+| | Blackout | Each district lit | The win |
+| --- | --- | --- | --- |
+| Weather (`weather.ts`) | Rain, splashes, far lightning with late thunder | Rain thins, gone by the third | Clear |
+| Sky and fog (`sky.ts`) | Cold blue, heavy cloud | Stars, a warm horizon | Dawn, and the lamp's mark on the clouds |
+| City (`city.ts`, `landmarks.ts`) | Dark windows, a few candles | Windows, signs, bulbs and its landmark | Fireworks |
+| Street (`life.ts`) | Stalled cars, a few blinking | Traffic with headlights | The same |
+| Music (`score.ts`) | Strings and a stray music box | Walking bass, brushes, vibraphone, horn | The same walk in the major |
+
+A run ends in a short scene before the end screen: 4.2 seconds of the lamp and fireworks for a win, 1.3
+seconds of the fall when health runs out. Reaching the street ends it at once.
+
 ## Principles in the source
 
 - **Dark means undone, light means done.** Windows, signs, bulbs and street lamps wait for power.
@@ -64,6 +81,28 @@ and the gas. Crown Hill brings two Glares and larger drops. The Big Top over the
 - **Every action is answered in light** (`src/game/impact.ts`): a ring, one real light that jumps to the
   place, and a rising word. Heavy blows also hold the world for a few hundredths of a second.
 - **Pale stone marks an edge you can stand on.** Every roof has a light coping.
+- **Light is soft at its edges.** Goal beams, torches and searchlights thin towards their sides and close
+  to the eye (`src/game/beams.ts`), so none reads as a solid post.
+- **Nothing floats.** Everyone on a roof has a dark patch underfoot at every quality, and a player in the
+  air has a ring on the roof below to land by (`src/game/footing.ts`).
+
+## Materials and light
+
+- One moon with shadows that follow the player, a hemisphere light, and a few lights lent to whatever is
+  nearest: the generator, two torches, one searchlight, the player's lantern and the last blow.
+- `scene.environment` is a small night sky made in code. All 428 lit meshes have a generated colour or
+  relief texture, and 401 have relief.
+- Drawing: scene, a mend for invalid pixels, bloom, tone mapping, then a grade (`src/game/grade.ts`) that
+  cools shadows, warms lights, adds slight grain, and drains colour when health is low.
+
+## Sound
+
+All of it is made from oscillators and noise, through one limiter into `kit.audio.out`.
+
+- **Bed:** wind that rises with speed, rain, gas hiss, airship engines, generator hum, the lit city's murmur,
+  drips, and a ferry horn or tram bell far off. A heartbeat below a third of health.
+- **Music:** an original eight-bar piece in G minor (`src/game/score.ts`). Drums come in for a stand.
+- **Effects:** 37, one for each event. Those with a place are panned and fade with distance.
 
 ## Colour
 
@@ -102,7 +141,8 @@ warnings and rising words. Rooftop signs are part of the world and use bold Geor
 
 - **Kit read-outs:** objective; Health, Spark and Dash meters, plus the Big Top while it flies; Districts
   lit, Fuses and Score counters; notices.
-- **Compass:** a strip with one pip for each remaining objective.
+- **Compass:** a strip with one pip for each remaining objective. In a narrow wide view it shrinks beside a
+  long objective, or drops below it.
 - **Objective marker:** a diamond with a distance, or an arrow at the edge of the view. Only the
   nearest fuse, or the generator once it can be cranked, gets one; the rest show on the compass.
 - **Hook bracket:** square corners on a roof edge, a broken circle on anything that
@@ -122,62 +162,71 @@ The overlay is placed every frame from `kit.hud.layout()`, through `src/game/hud
 
 | View | Compass | Markers |
 | --- | --- | --- |
-| Wide | Top centre | Whole view, above the bottom read-outs |
+| Wide | Top centre, clear of the objective | Whole view, above the bottom read-outs |
 | Upright phone | Under the objective and pause button | Inside the free area, stepping clear of each other |
 | Phone on its side | Between objective and pause, or below if too narrow | Beside the action buttons |
 
 Action names are one short word each, because the kit sets its phone meters beside a button grid of a
 fixed width.
 
+Rising words stay inside `layout.free` in every view.
+
 An upright view uses a wider lens (72 degrees instead of 62) and a camera closer to the shoulder.
 
 ## Motion and quality
 
-- Reduced motion removes camera shake, the hold on a blow, the screen flash, speed zoom, wing flutter, blinking and pulsing, and slows the
-  title camera.
-- Low quality turns off bloom, thins the mist and particles, and brings the fog closer.
+- **Reduced motion** removes camera shake, the hold on a blow, the screen flash, speed zoom, colour fringe,
+  wing flutter, blinking, pulsing and the opening camera move. Lightning becomes one slow, faint glow with
+  no fork, and fireworks come less often.
+- **Low quality** turns off bloom, the grade and shadows, thins rain, mist, birds, cars and particles, and
+  brings the fog closer. Contact patches get darker and lamps keep a painted halo, so it still reads.
+- **Medium** uses 2 samples a pixel and high uses 4. Render targets follow `renderer.getDrawingBufferSize()`.
 
 ## Validation
 
-Stage 2, checked on 27 December 2026 with headless Chromium on a machine with no graphics card. The
+Stage 3, checked on 28 December 2026 with headless Chromium on a machine with no graphics card. The
 README covers installing, running and rebuilding.
 
-**Build.** `npm run build`: source check clean (23 files) and the build succeeded. `npx tsc --noEmit`:
+**Build.** `npm run build`: source check clean (31 files) and the build succeeded. `npx tsc --noEmit`:
 no errors.
 
-**Runs.** Bots played the game code at 60 steps a second through `InputState`, with a stand-in kit and
-no drawing. "Sharp" turns and aims almost at once. "Slower" turns at 2.6 radians a second, waits 0.9
-seconds between hooks, and only shoots a Glare when the Dawn Lamp is jammed.
+**Full runs.** A bot played the game code through `InputState`, at 30 steps a second, with a stand-in kit
+and no drawing. It hooks from roof to roof and hardly glides, so it is slower than a player.
 
-| Bot | Wins | Time of the wins |
-| --- | --- | --- |
-| Slower, Easy | 6 of 8 | 3:31 to 4:16 |
-| Slower, Normal | 2 of 8 | 3:24 and 3:36 |
-| Sharp, Normal | 7 of 9 | 2:57 to 3:31 |
-| Sharp, Hard | 5 of 9 | 3:00 to 3:38 |
-| Does nothing: Normal, Easy, Hard | 0 | Lost at 66, 93 and 41 seconds |
+| Bot | Result |
+| --- | --- |
+| Normal, 6 runs | 2 won (6:21 and 6:51), 2 lost, 2 unfinished when stopped at 7:00 (one at 89%, one with two districts lit) |
+| Normal, reduced motion, high quality, 2 runs | 2 won (5:22 and 5:32) |
+| Easy, 5 runs | None finished in 7:00; the best had three districts lit |
+| Hard, 3 runs | 3 lost, the best with three districts lit |
+| Does nothing: Normal, Easy, Hard | Lost at 68, 95 and 41 seconds |
 
-Progress never went down. Four runs in a row on one page, at different difficulties, each started
-clean. A full run with reduced motion on high quality was won without errors.
+Progress never went down. Play tuning is unchanged from stage 2, whose faster bots won on every difficulty.
 
-**The export**, through the kit's own screens at 1000 x 560 with a keyboard and at 390 x 844 and 844 x
-390 with touch: title, settings, difficulty, Play, every action button, a fall, the end screen and
-Play again. Pause and controls were opened on the desktop size. No page errors, no failed files, no
-sideways scroll. Drawing was skipped between screenshots to keep pace.
+**The export**, through the kit's own screens: keyboard and mouse at 1280 x 720, a simulated controller at
+1280 x 720, touch at 390 x 844 and 844 x 390. Settings, Play, movement, every action and pause worked. No
+page errors, no failed files, no request outside the page, no sideways scroll.
 
-**Rendered frames** at 960 x 540 and 390 x 844, medium quality: start, glide, drummer, flash, guards by
-balloon, being spotted, a Glare falling, the gas, the Big Top, a jam and the ending.
+**Overlay.** Every label drawn on the HUD canvas was compared with the kit's own pieces in the page, in
+opening play and in forced late states: cranking, the Big Top with four meters, standing in gas, the
+finale. After the fixes below, none overlapped or left the view.
 
-**Design review probe** (`taste.mjs`, 320, 390 and 1440 wide, drawing skipped): 15 of 16 passed.
-`chrome` failed because the title panel has both a border and a shadow. That panel belongs to the
-protected `src/platform/shell.css`.
+**Sound**, rendered offline and measured: the bed never fell below -26 dB RMS in any second, each effect was
+rendered on its own, and the loudest pile-up peaked at 0.84, so nothing clips.
+
+**Cost.** 195 to 290 draw calls and 415,000 to 440,000 triangles a frame at high quality, counting shadows
+and bloom. One step of play takes about 0.2 ms.
+
+**Design review probe** (`taste.mjs`, 320, 390 and 1440 wide, with drawing calls skipped because software
+rendering at 1440 was too slow): 15 of 16 passed. `chrome` failed because the title panel has both a
+border and a shadow. That panel belongs to the protected `src/platform/shell.css`.
 
 ### Better Interface review
 
 | Domain | Coverage |
 | --- | --- |
 | Accessibility | Checked: Play has a visible focus ring; reduced motion; brackets and warnings differ in shape or words as well as colour. Not checked: screen reader, native zoom, a physical phone |
-| Layout | Measured in play at 390 and 844 with touch, and on the title at 320, 390 and 1440 |
+| Layout | Label positions measured in play at 1280, 960, 844 and 390; title at 320, 390 and 1440 |
 | Writing | Checked: tips name the control for the device; end screens say what went wrong and what to try |
 | Typography | Checked in the overlay source and by the probe |
 | Colours | Title contrast passed the probe. Contrast over the moving 3D view was not measured |
@@ -185,24 +234,22 @@ protected `src/platform/shell.css`.
 
 Findings fixed in this stage:
 
-- **High:** a flash whited out the whole view (`src/game/impact.ts`, `src/game/overlay.ts`).
-- **High:** fuses over the vents hung too steeply to aim at from the vent's own roof
-  (`src/game/layout.ts`).
-- **Medium:** a long "Jump / Glide" label pushed the phone's buttons over the meters
-  (`src/game/index.ts`).
-- **Medium:** guards and fireworks all struck at once at a crank; they take turns now
-  (`src/game/crew.ts`, `src/game/glare.ts`).
-- **Medium:** a searchlight beam washed out the view from inside, and fallen guards could fill the
-  camera (`src/game/glare.ts`, `src/game/crew.ts`).
-- **Low:** the third difficulty button was cut off at 320 wide (`src/game/rules.ts`).
+- **High:** rising words could cover the objective in a wide view (`src/game/overlay.ts:348`).
+- **High:** a single invalid pixel on a roof seen edge on was spread by bloom into a white wash over a third
+  of the view (`src/game/grade.ts:35`).
+- **High:** the compass covered a long objective in a window about 960 wide (`src/game/overlay.ts:129`).
+- **Medium:** the Spark meter's "flash ready" label never changed, because the kit reads a label once. A
+  rising word says it now (`src/game/index.ts:251`).
+- **Medium:** a win or loss cut straight to the end screen (`src/game/index.ts:423`).
+- **Medium:** bulbs, the lamp's beam and dash trails filled the view close to the camera
+  (`src/game/city.ts:38`, `src/game/machines.ts:133`, `src/game/trail.ts:9`).
+- **Low:** "3 of 3" wrapped on the end screen of a phone on its side (`src/game/index.ts:413`).
 
 ### Limits
 
-- Frame rate was not measured on real graphics hardware. The scene draws about 150 to 250 calls and
-  320,000 to 405,000 triangles a frame, counting shadows and bloom.
-- No person has timed a run or judged the difficulty. The figures above are from bots.
-- Sound runs without errors, but nobody has listened to it.
-- A controller was not tested. It reaches the game through the same `InputState`.
+- Frame rate was not measured on real graphics hardware, so 30 frames a second is expected, not proven.
+- No person has timed a run, judged the difficulty or listened to the sound.
+- The controller was simulated in the browser, not a physical one.
 - `index.html` in the source is protected, so its description, icon and share tags were added to
   `dist/index.html` after the build. A rebuild leaves them out. The share image is inline SVG, because
   no asset files are allowed; many sites will not show it.

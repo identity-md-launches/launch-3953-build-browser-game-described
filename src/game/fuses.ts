@@ -5,6 +5,7 @@ import type { Kit } from '../platform/kit/types';
 import { Pieces } from './geo';
 import type { Plan } from './layout';
 import type { Particles } from './particles';
+import { softBeam } from './beams';
 import { beamTexture, glowTexture, metalTextures } from './textures';
 
 export interface Fuse {
@@ -44,7 +45,7 @@ export class Fuses {
       .build();
     const tube = new THREE.CylinderGeometry(0.29, 0.29, 1.2, 18);
     const glow = new THREE.MeshBasicMaterial({ map: glowTexture(kit), color: 0xffb550, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-    const shaft = new THREE.MeshBasicMaterial({ map: beamTexture(kit), color: 0xffc860, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const shaft = softBeam(new THREE.MeshBasicMaterial({ map: beamTexture(kit), color: 0xffc860, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), 1.8, 9);
     const beamGeometry = new THREE.CylinderGeometry(0.9, 0.35, 70, 14, 1, true).translate(0, 35, 0);
     const uv = beamGeometry.getAttribute('uv');
     for (let i = 0; i < uv.count; i += 1) uv.setY(i, 1 - uv.getY(i));

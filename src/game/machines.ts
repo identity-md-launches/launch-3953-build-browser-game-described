@@ -2,10 +2,11 @@
 // the far end of the city.
 import * as THREE from 'three';
 import type { Kit } from '../platform/kit/types';
+import { softBeam } from './beams';
 import { Pieces } from './geo';
 import type { Plan } from './layout';
 import type { Particles } from './particles';
-import { beamTexture, dawnTexture, glowTexture, metalTextures } from './textures';
+import { beamTexture, dawnTexture, glowTexture, lensTexture, metalTextures } from './textures';
 
 export interface Generator {
   x: number; y: number; z: number;
@@ -37,8 +38,8 @@ export function buildMachines(kit: Kit, scene: THREE.Scene, plan: Plan): Machine
   const amber = new THREE.Color(0xff6a3a);
   const gold = new THREE.Color(0xffce7a);
 
-  const beam = (radius: number, length: number, opacity: number): { mesh: THREE.Mesh; material: THREE.MeshBasicMaterial } => {
-    const material = new THREE.MeshBasicMaterial({ map: beamMap, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const beam = (radius: number, length: number, opacity: number, near = 9): { mesh: THREE.Mesh; material: THREE.MeshBasicMaterial } => {
+    const material = softBeam(new THREE.MeshBasicMaterial({ map: beamMap, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), 1.8, near);
     const geometry = new THREE.CylinderGeometry(radius * 2.4, radius, length, 20, 1, true).translate(0, length / 2, 0);
     // The texture is brightest at the lamp end.
     const uv = geometry.getAttribute('uv');
@@ -123,12 +124,13 @@ export function buildMachines(kit: Kit, scene: THREE.Scene, plan: Plan): Machine
   for (let i = 0; i < 6; i += 1) drum.add(new THREE.BoxGeometry(0.1, 1.6, 0.14), 0xe9d9ae, { x: Math.cos((i / 6) * Math.PI * 2) * 1.42, z: Math.sin((i / 6) * Math.PI * 2) * 1.42, ry: -(i / 6) * Math.PI * 2 });
   const drumMesh = new THREE.Mesh(drum.build(), paint);
   drumMesh.position.y = 3.1;
-  drumMesh.rotation.x = 0.55;
-  const lensMaterial = new THREE.MeshStandardMaterial({ color: 0x9fb6c4, map: metal.map, roughness: 0.12, metalness: 0.2, emissive: 0xffd58a, emissiveIntensity: 0.05 });
+  drumMesh.rotation.x = 1.39;
+  const cut = lensTexture(kit);
+  const lensMaterial = new THREE.MeshStandardMaterial({ color: 0xb4c8d2, map: cut, bumpMap: cut, bumpScale: 1.2, emissiveMap: cut, roughness: 0.12, metalness: 0.2, emissive: 0xffd58a, emissiveIntensity: 0.05 });
   const lens = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 0.12, 28), lensMaterial);
   lens.position.y = 0.84;
   drumMesh.add(lens);
-  const ray = beam(1.35, 260, 0);
+  const ray = beam(1.35, 260, 0, 90);
   ray.material.color.copy(gold);
   drumMesh.add(ray.mesh);
   standMesh.castShadow = true;
@@ -137,8 +139,8 @@ export function buildMachines(kit: Kit, scene: THREE.Scene, plan: Plan): Machine
   scene.add(lampGroup);
   // The mark it throws on the cloud.
   const markMaterial = new THREE.MeshBasicMaterial({ map: dawnTexture(kit), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-  const mark = new THREE.Mesh(new THREE.PlaneGeometry(150, 150), markMaterial);
-  mark.position.set(tower.x, tower.top + 205, tower.z + 130);
+  const mark = new THREE.Mesh(new THREE.PlaneGeometry(116, 116), markMaterial);
+  mark.position.set(tower.x, tower.top + 132, tower.z + 188);
   mark.renderOrder = 2;
   scene.add(mark);
   // A ring on the roof where the player has to stand.
@@ -184,12 +186,13 @@ export function buildMachines(kit: Kit, scene: THREE.Scene, plan: Plan): Machine
       }
       const want = state === 'burning' ? 1 : state === 'ready' ? 0.2 + lamp.charge * 0.2 : 0;
       power += (want - power) * Math.min(1, dt * (state === 'burning' ? 1.6 : 1));
-      ray.material.opacity = power * 0.4;
-      lensMaterial.emissiveIntensity = 0.05 + power * (state === 'burning' ? 4 : 3);
+      // Only a glimmer until it is turned up off the roof.
+      ray.material.opacity = power * 0.4 * (state === 'burning' ? 1 : lamp.charge * 0.6);
+      lensMaterial.emissiveIntensity = 0.05 + power * (state === 'burning' ? 1.9 : 3);
       // It turns up from the roof to the sky as it is wound.
-      drumMesh.rotation.x = 0.55 + (1 - lamp.charge) * 0.5;
+      drumMesh.rotation.x = 0.97 + (1 - lamp.charge) * 0.42;
       drumMesh.rotation.y = kit.reducedMotion ? 0 : Math.sin(time * 9) * 0.012 * lamp.charge;
-      markMaterial.opacity = state === 'burning' ? Math.max(0, power - 0.4) * 1.6 : 0;
+      markMaterial.opacity = state === 'burning' ? Math.max(0, power - 0.35) * 1.9 : 0;
       mark.lookAt(focus.x, focus.y, focus.z);
       ringMaterial.opacity = state === 'off' ? 0 : 0.35 + (kit.reducedMotion ? 0 : 0.15 * Math.sin(time * 3));
     },

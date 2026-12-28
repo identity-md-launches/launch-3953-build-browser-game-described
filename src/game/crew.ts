@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import type { Kit } from '../platform/kit/types';
 import { sight } from './aim';
+import { softBeam } from './beams';
 import { Pieces } from './geo';
 import { resolve, type Plan, type Tower } from './layout';
 import type { Particles } from './particles';
@@ -121,7 +122,7 @@ export class Crew {
       .add(new THREE.CylinderGeometry(0.11, 0.06, 0.14, 12), 0xe2b75a, { y: -0.62, z: 0.44, rx: Math.PI / 2 }).build();
     const eyeGeometry = new THREE.CircleGeometry(0.125, 18);
     const coneGeometry = new THREE.ConeGeometry(Math.tan(0.3) * 15, 15, 22, 1, true).translate(0, -7.5, 0).rotateX(-Math.PI / 2);
-    const coneMaterial = new THREE.MeshBasicMaterial({ map: beamTexture(kit), color: 0xffd58a, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false });
+    const coneMaterial = softBeam(new THREE.MeshBasicMaterial({ map: beamTexture(kit), color: 0xffd58a, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false }), 1.6, 5);
 
     // The drummer: a big man in ivory and night blue behind a bass drum, in a plumed cap.
     const blue = 0x2f4a78;
@@ -243,6 +244,11 @@ export class Crew {
     });
     for (const wave of this.waves) { wave.live = false; wave.mesh.visible = false; }
     for (const can of this.cans) { can.live = false; can.mesh.visible = false; }
+  }
+
+  /** Everyone standing on a roof, for the dark patch under them. */
+  feet(visit: (x: number, y: number, z: number, radius: number) => void): void {
+    for (const hand of this.hands) if (hand.group.visible) visit(hand.position.x, hand.tower.top, hand.position.z, hand.mood === 'down' ? 1.2 : hand.drummer ? 1.15 : 0.8);
   }
 
   /** Where the drummer with a fuse stands, or null once he is down. */
